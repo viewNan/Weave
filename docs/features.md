@@ -24,7 +24,7 @@
 | **Files** | Example file list with filename / project search | Mock data in the Console |
 | **Notifications & settings** | Web Push subscriptions, test notifications, Morning Brief and Daily Recipe switches | D1 + VAPID; delivery requires device testing |
 
-The Worker has scheduled entry points for Morning Brief at 06:30 JST and Daily Recipe at 18:00 JST. The local Next.js dev server does not execute cloud schedules.
+The Worker has scheduled entry points for Morning Brief at 09:50 JST and Daily Recipe at 18:00 JST. The local Next.js dev server does not execute cloud schedules.
 
 ## Demo guide
 

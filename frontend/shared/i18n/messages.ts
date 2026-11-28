@@ -194,7 +194,7 @@ export const messages: Readonly<Record<string, string>> = {
   "你填写的内容会显示在这里。": "Your message will appear here.",
   "发送中…": "Sending…",
   "发送到所有设备": "Send to all devices",
-  "每天 06:30（日本时间）生成晨报后，自动通知已订阅的设备。": "Subscribers are notified after the daily brief is generated at 06:30 JST.",
+  "每天 09:50（日本时间）生成晨报后，自动通知已订阅的设备。": "Subscribers are notified after the daily brief is generated at 09:50 JST.",
   "已开启": "Enabled",
   "未开启": "Not enabled",
   "开启通知": "Enable notifications",

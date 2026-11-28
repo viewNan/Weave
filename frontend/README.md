@@ -153,7 +153,7 @@ New results contain 1–12 ranked stories (usually 8–12). The server derives t
 saved title from the first story and normalizes the opening using the actual
 story count. Cached records and manually edited text are not rewritten.
 One combined push previews the saved headline and up to three further stories;
-notification formatting never calls the model. The existing 06:30 JST schedule,
+notification formatting never calls the model. The existing 09:50 JST schedule,
 generation lock, five-minute timeout and feature switch remain in place.
 Generation requires completed web search and nonempty valid source URLs, but
 source relevance and factual accuracy are not independently verified in code.
