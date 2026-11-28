@@ -6,14 +6,17 @@
   "compatibility_flags": [
     "nodejs_compat"
   ],
-  "workers_dev": true,
+  "workers_dev": false,
+  "preview_urls": false,
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
   "vars": {
     "VAPID_PUBLIC_KEY": "",
-    "VAPID_SUBJECT": "mailto:you@example.com"
+    "VAPID_SUBJECT": "mailto:you@example.com",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": ""
   },
   "d1_databases": [
     {
@@ -26,6 +29,8 @@
   "env": {
     "preview": {
       "name": "weave-example-preview",
+      "workers_dev": false,
+      "preview_urls": false,
       "vars": {
         "VAPID_PUBLIC_KEY": "",
         "VAPID_SUBJECT": "mailto:you@example.com"

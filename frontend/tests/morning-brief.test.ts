@@ -12,7 +12,9 @@ import type { EditorialItem } from '../features/morning-brief/config/editorial-p
 const item: EditorialItem = { category: 'ai_tech', eventKey: 'openai-model-release', headline: '模型发布', summary: '正式发布了新的模型。', updateType: 'new', sourceUrls: ['https://example.com/release'] };
 
 class MemoryRepository implements MorningBriefRepository {
-  locked=false;
+  locked=false; regenerations=0;
+  async claimPush() { if (!this.brief || !['pending','failed'].includes(this.brief.pushStatus)) return false; this.brief = { ...this.brief, pushStatus:'sending' }; return true; }
+  async claimRegeneration(_date:string,limit:number) { if (this.regenerations>=limit) return false; this.regenerations++; return true; }
   brief: Brief | null = null; calls = { provider: 0, push: 0, shortcut: 0 };
   async find() { return this.brief; } async insert(brief: Brief) { this.brief = brief; }
   async replace(brief:Brief, expectedUpdatedAt:string) { if(this.brief?.updatedAt!==expectedUpdatedAt)return false;this.brief=brief;return true; }
@@ -147,6 +149,25 @@ test('regeneration requires an existing draft and obeys the feature switch befor
   await assert.rejects(service.regenerateToday('长'.repeat(2001)),/2000/);assert.equal(calls,0);
 });
 
+test('a sent brief is not pushed again, including concurrent clicks', async () => {
+  const repo=new MemoryRepository();
+  const service=new MorningBriefService(repo,{generate:async()=>({title:'晨报',speechText:'完整正文',categories:['ai_tech'],sources:item.sourceUrls,items:[item]})}, {send:async()=>{repo.calls.push++;return {accepted:1,rejected:0,invalidated:0};}});
+  await service.getOrCreateToday('admin');
+  const results=await Promise.allSettled([service.pushToday(),service.pushToday()]);
+  assert.deepEqual(results.map(result=>result.status).sort(),['fulfilled','rejected']);
+  await assert.rejects(service.pushToday(),/已推送/);
+  assert.equal(repo.calls.push,1);
+});
+
+test('regeneration stops calling the provider after the daily limit', async () => {
+  const repo=new MemoryRepository();let calls=0;
+  const service=new MorningBriefService(repo,{generate:async()=>{calls++;return {title:'晨报',speechText:'完整正文',categories:['ai_tech'],sources:item.sourceUrls,items:[item]};}}, {send:async()=>({accepted:0,rejected:0,invalidated:0})});
+  await service.getOrCreateToday('admin');
+  for(let attempt=0;attempt<5;attempt++)await service.regenerateToday('重写');
+  await assert.rejects(service.regenerateToday('重写'),/上限/);
+  assert.equal(calls,6);assert.equal(repo.locked,false);
+});
+
 test('OpenAI regeneration request includes supplemental instructions and previous content', async () => {
   const original=globalThis.fetch;let calls=0;
   globalThis.fetch=async(_url,options)=>{
@@ -164,7 +185,7 @@ test('OpenAI regeneration request includes supplemental instructions and previou
 test('database replaces a complete brief atomically and rejects a stale replacement', async () => {
   const sql=new DatabaseSync(':memory:');
   try {
-    for(const name of ['0002_morning_brief.sql','0003_morning_brief_editorial.sql'])sql.exec(readFileSync(new URL(`../migrations/${name}`,import.meta.url),'utf8'));
+    for(const name of ['0002_morning_brief.sql','0003_morning_brief_editorial.sql','0015_morning_brief_regenerations.sql'])sql.exec(readFileSync(new URL(`../migrations/${name}`,import.meta.url),'utf8'));
     const repo=new D1MorningBriefRepository({prepare(query){return {bind(...values:any[]){const statement=sql.prepare(query);return {
       async first<T>(){return (statement.get(...values) as T)??null;},async all<T>(){return {results:statement.all(...values) as T[]};},async run(){return {meta:{changes:Number(statement.run(...values).changes)}};},
     };}};}});
@@ -176,6 +197,8 @@ test('database replaces a complete brief atomically and rejects a stale replacem
     assert.equal(saved?.title,'新稿');assert.deepEqual(saved?.items,[item]);assert.equal(saved?.pushStatus,'pending');assert.equal(saved?.pushSentAt,null);assert.equal(saved?.pushAccepted,0);assert.equal(saved?.manuallyEditedAt,null);assert.equal(saved?.shortcutLastAccessedAt,'access');
     assert.equal(await repo.replace({...next,title:'过期覆盖'},'old'),false);
     assert.equal((await repo.find(old.date))?.title,'新稿');
+    assert.equal(await repo.claimPush(old.date),true);assert.equal(await repo.claimPush(old.date),false);
+    assert.equal(await repo.claimRegeneration(old.date,2),true);assert.equal(await repo.claimRegeneration(old.date,2),true);assert.equal(await repo.claimRegeneration(old.date,2),false);
   } finally {sql.close();}
 });
 

@@ -9,7 +9,7 @@ export type NotificationResult = {
   accepted: number;
   rejected: number;
   invalidated: number;
-  providerResults: Array<Pick<PushProviderResult, 'providerStatus' | 'providerBody'>>;
+  providerResults: Array<Pick<PushProviderResult, 'providerStatus'>>;
 };
 
 export class NotificationService {
@@ -36,7 +36,7 @@ export class NotificationService {
     for (const subscription of await this.subscriptions.listActive()) {
       try {
         const provider = await this.push.send(subscription, notification);
-        result.providerResults.push({ providerStatus: provider.providerStatus, providerBody: provider.providerBody });
+        result.providerResults.push({ providerStatus: provider.providerStatus });
         if (provider.providerStatus === 404 || provider.providerStatus === 410) {
           await this.subscriptions.deleteByEndpoint(subscription.endpoint);
           result.invalidated++;

@@ -16,7 +16,13 @@ test('push subscriptions are validated before persistence', async () => {
   }, { publicKey: '', privateKey: '', subject: '' });
 
   await assert.rejects(service.subscribe({ endpoint: '', p256dh: '', auth: '' }), /Invalid PushSubscription/);
-  await service.subscribe({ endpoint: 'https://push.example/subscription', p256dh: 'key', auth: 'auth' });
+  for (const endpoint of ['https://push.example/subscription', 'http://web.push.apple.com/a', 'https://evilpush.apple.com/a', 'https://fcm.googleapis.com.evil.example/a', 'https://fcm.googleapis.com:8443/a', 'not-a-url']) {
+    await assert.rejects(service.subscribe({ endpoint, p256dh: 'key', auth: 'auth' }), /Unsupported push service/, endpoint);
+  }
+  assert.equal(saved, false);
+  for (const endpoint of ['https://web.push.apple.com/a', 'https://fcm.googleapis.com/fcm/send/a', 'https://updates.push.services.mozilla.com/wpush/v2/a', 'https://wns2-pn1p.notify.windows.com/w/?token=a']) {
+    await service.subscribe({ endpoint, p256dh: 'key', auth: 'auth' });
+  }
   assert.equal(saved, true);
 });
 

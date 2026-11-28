@@ -22,6 +22,14 @@ const concat = (...values: Bytes[]): Bytes => {
 const hmac = async (key: Bytes, value: Bytes): Promise<Bytes> => new Uint8Array(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), value));
 const hkdfExpand = async (prk: Bytes, info: Bytes, length: number): Promise<Bytes> => (await hmac(prk, concat(info, new Uint8Array([1])))).slice(0, length);
 const recordSize = 4096;
+// Subscriptions are only accepted for browser vendors' push services.
+const pushHosts = ['fcm.googleapis.com', '.push.apple.com', '.push.services.mozilla.com', '.notify.windows.com'];
+function isPushEndpoint(value: string) {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === 'https:' && !url.port && !url.username && !url.password &&
+    pushHosts.some(host => host.startsWith('.') ? url.hostname.endsWith(host) : url.hostname === host);
+}
 
 export async function derivePushKeys(sharedSecret: Bytes, auth: Bytes, receiver: Bytes, sender: Bytes, salt: Bytes) {
   const keyInfo = concat(encoder.encode('WebPush: info\0'), receiver, sender);
@@ -79,6 +87,7 @@ export class PushService {
 
   async subscribe(subscription: PushSubscriptionRecord) {
     if (!subscription.endpoint || !subscription.p256dh || !subscription.auth) throw new Error('Invalid PushSubscription.');
+    if (!isPushEndpoint(subscription.endpoint)) throw new Error('Unsupported push service endpoint.');
     await this.subscriptions.upsert(subscription);
   }
 

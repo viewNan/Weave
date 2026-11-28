@@ -11,7 +11,7 @@ import { todayJst } from '../server/jst-date';
 
 const headers = { 'content-type': 'application/json', 'x-weave-client': 'admin' };
 type Brief = { date:string; title:string; speechText:string; items?:Array<{category?:string;eventKey:string;headline:string;summary:string;updateType:string;sourceUrls?:string[]}>; pushStatus:string; pushAccepted:number; pushRejected:number; generatedAt:string; manuallyEditedAt:string|null };
-const pushLabel = (brief: Brief | null) => !brief ? '等待生成' : ({ pending:'待推送', sent:'已推送', partial:'部分送达', failed:'推送失败' }[brief.pushStatus] || '待推送');
+const pushLabel = (brief: Brief | null) => !brief ? '等待生成' : ({ pending:'待推送', sent:'已推送', partial:'部分送达', failed:'推送失败', sending:'推送中' }[brief.pushStatus] || '待推送');
 
 export default function MorningBriefManager() {
   const { t } = useLanguage();

@@ -1,3 +1,4 @@
+import { guardRequest } from './features/access/server/access-guard.ts';
 import { createMorningBriefServiceFromEnv } from './features/morning-brief/services/create-morning-brief-service.ts';
 import { createRecipeServiceFromEnv } from './features/recipes/services/create-recipe-service.ts';
 import { D1NotificationPreferences } from './features/push/infrastructure/d1-notification-preferences.ts';
@@ -12,6 +13,9 @@ export { BucketCachePurge } from './.open-next/.build/durable-objects/bucket-cac
 
 export default {
   async fetch(request, env, ctx) {
+    const rejection = await guardRequest(request, env);
+    if (rejection) return rejection;
+
     return runWithCloudflareRequestContext(request, env, ctx, async () => {
       const response = maybeGetSkewProtectionResponse(request);
       if (response) return response;

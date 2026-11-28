@@ -13,7 +13,6 @@ export default function PushSettings() {
   const [subscription, setSubscription] = useState<PushSubscription | null>(null);
   const [message, setMessage] = useState('');
   const [providerStatus, setProviderStatus] = useState<number | null>(null);
-  const [providerBody, setProviderBody] = useState<string | null>(null);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
@@ -46,8 +45,7 @@ export default function PushSettings() {
     const response = await fetch('/api/push/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: subscription.endpoint }) });
     const result = await response.json();
     setProviderStatus(result.providerStatus ?? null);
-    setProviderBody(result.providerBody ?? null);
-    setMessage(result.accepted ? t("Push provider 已接受请求；系统通知是否送达仍取决于设备与 provider。") : result.error || result.providerBody || t("Push provider 拒绝了请求。"));
+    setMessage(result.accepted ? t("Push provider 已接受请求；系统通知是否送达仍取决于设备与 provider。") : result.error || t("Push provider 拒绝了请求。"));
   };
 
   return <main style={{ maxWidth: 560, margin: '4rem auto', padding: '0 1.5rem', fontFamily: 'system-ui, sans-serif' }}>
@@ -55,7 +53,6 @@ export default function PushSettings() {
     {status === 'Unsupported' && <p>{t("此浏览器不支持 Web Push。iPhone 需要 iOS 16.4+，并从主屏幕打开 Weave。")}</p>}
     <p><button className="push-action" onClick={enable} disabled={status === 'Unsupported' || status === 'Enabled'}>{t("开启通知")}</button>{' '}<button className="push-action" onClick={test} disabled={!subscription}>{t("发送测试通知")}</button></p>
     {providerStatus !== null && <p>Push provider status: <strong>{providerStatus}</strong></p>}
-    {providerBody && <p>Push provider response: <code>{providerBody}</code></p>}
     {message && <p aria-live="polite">{t(message)}</p>}
   </main>;
 }

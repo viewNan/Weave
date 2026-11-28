@@ -55,7 +55,7 @@ export default function NotificationsConsole() {
     if (!subscription) return;
     const result = await (await fetch('/api/push/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: subscription.endpoint }) })).json();
     setProvider(result.providerStatus ?? null);
-    setMessage(result.accepted ? t("测试通知已交给 Push provider。") : result.error || result.providerBody || t("发送失败。"));
+    setMessage(result.accepted ? t("测试通知已交给 Push provider。") : result.error || t("发送失败。"));
   };
 
   const send = async (event: React.FormEvent<HTMLFormElement>) => {

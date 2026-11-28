@@ -8,6 +8,8 @@ import { briefNotification } from './brief-notification.ts';
 
 type Notifier = { send(input: { title: string; body: string; url: string; type: string }): Promise<{ accepted: number; rejected: number; invalidated: number; skipped?: boolean }> };
 
+export const DAILY_REGENERATION_LIMIT = 5;
+
 export class MorningBriefService {
   private repo: MorningBriefRepository;
   private provider: MorningBriefProvider;
@@ -52,6 +54,8 @@ export class MorningBriefService {
       if (!previous) throw new Error('今天还没有播报，请先生成今日晨报。');
       const recentItems=await this.repo.recentItems(date,7);
       await this.requireEnabled();
+      // Failed attempts count too: the provider may already have charged for them.
+      if (!await this.repo.claimRegeneration(date,DAILY_REGENERATION_LIMIT)) throw new Error('今天重新生成次数已达上限。');
       const generated=validateGeneratedBrief(await this.provider.generate({date,categories:DAILY_CATEGORIES,recentItems,instructions:instructions.trim(),previousBrief:{title:previous.title,speechText:previous.speechText}}));
       const now=new Date().toISOString();
       const brief:Brief={...previous,...generated,generatedAt:now,updatedAt:now,manuallyEditedAt:null,pushStatus:'pending',pushAccepted:0,pushRejected:0,pushInvalidated:0,pushSentAt:null};
@@ -62,7 +66,8 @@ export class MorningBriefService {
   async pushToday() {
     await this.requireEnabled();
     const date = todayJst(); const brief = await this.repo.find(date); if (!brief) throw new Error('今天还没有可推送的晨报。');
-    try { const p = await this.notifier.send(briefNotification(brief)); if (p.skipped) return brief; const status = !p.accepted ? 'failed' : p.rejected ? 'partial' : 'sent'; await this.repo.updatePush(date, { status, accepted:p.accepted, rejected:p.rejected, invalidated:p.invalidated, sentAt:new Date().toISOString() }); return { ...brief, pushStatus:status, pushAccepted:p.accepted, pushRejected:p.rejected, pushInvalidated:p.invalidated, pushSentAt:new Date().toISOString() }; }
+    if (!await this.repo.claimPush(date)) throw new Error('今日晨报已推送或正在推送。');
+    try { const p = await this.notifier.send(briefNotification(brief)); if (p.skipped) { await this.repo.updatePush(date, { status:brief.pushStatus, accepted:brief.pushAccepted, rejected:brief.pushRejected, invalidated:brief.pushInvalidated, sentAt:brief.pushSentAt }); return brief; } const status = !p.accepted ? 'failed' : p.rejected ? 'partial' : 'sent'; await this.repo.updatePush(date, { status, accepted:p.accepted, rejected:p.rejected, invalidated:p.invalidated, sentAt:new Date().toISOString() }); return { ...brief, pushStatus:status, pushAccepted:p.accepted, pushRejected:p.rejected, pushInvalidated:p.invalidated, pushSentAt:new Date().toISOString() }; }
     catch { await this.repo.updatePush(date, { status:'failed', accepted:0, rejected:0, invalidated:0, sentAt:null }); return { ...brief, pushStatus:'failed' }; }
   }
   updateSpeechText(date: string, text: string) { return this.repo.updateSpeechText(date, text, new Date().toISOString()); }

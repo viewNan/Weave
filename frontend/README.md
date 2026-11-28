@@ -19,6 +19,42 @@ npm test
 npm run build
 ```
 
+## Access protection (required before deploying)
+
+`worker.mjs` verifies a Cloudflare Access token on every request except the
+homepage, its static assets, the `/files` and `/morning-brief` redirects, and
+`/api/internal/notifications` (which checks its own Bearer token). While
+`ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` is empty, protected paths return 503.
+
+Set up in this order:
+
+1. In Cloudflare Zero Trust, add a self-hosted application for
+   your domain with the paths `console`, `console/*`, `api/*`, `push` and
+   `settings`. A `*` path does not cover its parent, so keep both console
+   entries. Add one Allow policy limited to your own email address.
+2. Add a second application for `<your-domain>/api/internal/notifications`
+   with a Bypass policy, only if trusted scripts still call it.
+3. An iOS Shortcut that calls `/api/internal/morning-brief/today` needs an
+   Access service token, a Service Auth policy on the first application, and the
+   `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers.
+4. Put the team URL (`https://<team>.cloudflareaccess.com`) and the application
+   AUD tag into `vars` in `wrangler.jsonc`. Neither is a secret. Separate
+   several AUD tags with commas.
+5. Apply the new migration:
+   `npx wrangler d1 migrations apply <your-database> --remote`.
+6. Deploy, then confirm from a signed-out browser that `/console` and
+   `/api/notification-preferences` no longer return data.
+
+`workers_dev` and `preview_urls` are off because those hostnames would not pass
+through Access. If the Access session expires, reload a Console page to sign in
+again.
+
+`npm run dev` does not run the Worker, so it needs no Access setup. For a local
+Worker preview, keep `ACCESS_LOCAL_BYPASS=true` in `.dev.vars`, run
+`npm run cf:build`, then `npx wrangler dev --local-upstream localhost:8787`.
+Without `--local-upstream`, Wrangler presents requests as the production
+hostname and the bypass does not apply.
+
 ## Cloudflare Workers deployment spike
 
 Actual deployment configuration is local-only and ignored by Git. Copy
@@ -94,8 +130,10 @@ npx wrangler d1 migrations apply weave-push-production --local
 
 Use `.dev.vars.example` as the configuration reference. `OPENAI_API_KEY` enables
 generation; missing configuration or provider failures never produce mock menus.
-Eat and Atlas open directly in the personal single-user Console without an
-access key. Mutating requests still require the same Origin.
+Eat and Atlas need no separate access key; the whole Console sits behind
+Cloudflare Access (see above). Mutating browser requests also require the same
+Origin. A pushed Morning Brief cannot be pushed again unless it is regenerated,
+and regeneration is limited to five attempts per day.
 
 Morning Brief and Daily Recipe feature switches are managed at `/console/settings`
 and persisted in D1. Apply `0012_notification_preferences.sql` before running this

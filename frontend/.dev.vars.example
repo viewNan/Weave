@@ -6,5 +6,7 @@ VAPID_PRIVATE_KEY=
 VAPID_SUBJECT=mailto:you@example.com
 # Server-to-server token for /api/internal/notifications. Never expose it to the browser.
 INTERNAL_API_TOKEN=
+# Local Worker preview only (npm run cf:preview). Ignored for non-loopback hosts.
+ACCESS_LOCAL_BYPASS=true
 # Daily recipe generation (server only).
 OPENAI_API_KEY=
