@@ -57,7 +57,7 @@ export class MorningBriefService {
       await this.requireEnabled();
       // Failed attempts count too: the provider may already have charged for them.
       if (!await this.repo.claimRegeneration(date,DAILY_REGENERATION_LIMIT)) throw new Error('今天重新生成次数已达上限。');
-      const generated=keepFreshItems(validateGeneratedBrief(await this.provider.generate({date,categories:DAILY_CATEGORIES,recentItems,instructions:instructions.trim(),previousBrief:{title:previous.title,speechText:previous.speechText}})),date,recentItems);
+      const generated=keepFreshItems(validateGeneratedBrief(await this.provider.generate({date,categories:DAILY_CATEGORIES,recentItems,instructions:instructions.trim(),previousBrief:previous.items?.length?{headlines:previous.items.map(item=>item.headline)}:{title:previous.title}})),date,recentItems);
       const now=new Date().toISOString();
       const brief:Brief={...previous,...generated,generatedAt:now,updatedAt:now,manuallyEditedAt:null,pushStatus:'pending',pushAccepted:0,pushRejected:0,pushInvalidated:0,pushSentAt:null};
       if (!await this.repo.replace(brief,previous.updatedAt)) throw new Error('生成期间原稿已被修改，新结果未覆盖原稿，请刷新后重试。');

@@ -31,7 +31,7 @@ test('morning brief generates once, preserves manual text, and distinguishes adm
   let receivedCategories: string[] = [];
   const service = new MorningBriefService(repo, { generate: async ({ categories }) => { repo.calls.provider++; receivedCategories = categories; return { title:'今日晨报',speechText:'这是足够长的晨报内容。'.repeat(10),categories:['ai_tech'],sources:item.sourceUrls,items:[item] }; } }, { send: async () => { repo.calls.push++; return { accepted:1,rejected:0,invalidated:0 }; } });
   const first = await service.getOrCreateToday('admin');
-  assert.equal(first.created, true); assert.deepEqual(receivedCategories, ['international','ai_tech','business_market','science_space','japan_life']); assert.equal(repo.calls.provider, 1); assert.equal(repo.calls.push, 0); assert.equal(first.shortcutLastAccessedAt, null);
+  assert.equal(first.created, true); assert.deepEqual(receivedCategories, ['international','ai_tech','business_market','science_space','japan_life','games_culture']); assert.equal(repo.calls.provider, 1); assert.equal(repo.calls.push, 0); assert.equal(first.shortcutLastAccessedAt, null);
   await service.updateSpeechText(first.date, '这是我手动写好的晨报。');
   const cached = await service.getOrCreateToday('shortcut');
   assert.equal(cached.created, false); assert.equal(cached.speechText, '这是我手动写好的晨报。'); assert.equal(repo.calls.provider, 1); assert.equal(repo.calls.push, 0); assert.equal(repo.calls.shortcut, 1);
@@ -64,8 +64,8 @@ test('push uses saved ranked news without another model call and preserves manua
   await service.updateSpeechText(brief.date,'用户手动保存的正文，不应被标题和开头规范化改写');
   await service.pushToday();await service.getOrCreateToday('admin');
   assert.equal(calls,1);assert.equal(delivered.length,1);
-  assert.equal(delivered[0].title,`全球晨报｜${repo.brief!.title}`);
-  assert.equal(delivered[0].body,'另一家公司正式发布新芯片');
+  assert.equal(delivered[0].title,repo.brief!.title);
+  assert.equal(delivered[0].body,'2. 另一家公司正式发布新芯片');
   assert.equal((await service.history(7))[0].speechText,'用户手动保存的正文，不应被标题和开头规范化改写');
   assert.equal((await service.getTodayForShortcut())?.speechText,repo.brief?.speechText);
 });
@@ -116,17 +116,29 @@ test('OpenAI provider does not replay an indeterminate failed request', async ()
   } finally { globalThis.fetch = fetch; }
 });
 
-test('regeneration passes user instructions and saved draft, replaces content, and does not push', async () => {
+test('regeneration passes user instructions and only saved headlines, replaces content, and does not push', async () => {
   const repo=new MemoryRepository();let received:unknown;
   const service=new MorningBriefService(repo,{generate:async input=>{received=input;return {title:input.previousBrief?'新的具体标题':'原始标题',speechText:'完整的播报正文',categories:['ai_tech'],sources:item.sourceUrls,items:[item]};}}, {send:async()=>{repo.calls.push++;return {accepted:1,rejected:0,invalidated:0};}});
   await service.getOrCreateToday('admin');
   await service.updateSpeechText(repo.brief!.date,'用户保存的原稿');
+  repo.brief!.items.push({...item,eventKey:'second-event',headline:'另一家公司正式发布新芯片',summary:'不应发送的原稿摘要'});
   const regenerated=await service.regenerateToday('  增加京都的展览，减少行业消息  ');
   assert.equal((received as any).instructions,'增加京都的展览，减少行业消息');
-  assert.deepEqual((received as any).previousBrief,{title:item.headline,speechText:'用户保存的原稿'});
+  assert.deepEqual((received as any).previousBrief,{headlines:[item.headline,'另一家公司正式发布新芯片']});
   assert.equal(regenerated.title,item.headline);assert.equal(repo.brief?.title,regenerated.title);
   assert.equal(regenerated.manuallyEditedAt,null);assert.equal(regenerated.pushStatus,'pending');
   assert.equal(repo.calls.push,0);assert.equal(repo.locked,false);
+});
+
+test('regeneration of legacy drafts passes only the overall title when items are absent or empty', async () => {
+  const repo=new MemoryRepository();let received:unknown;
+  const service=new MorningBriefService(repo,{generate:async input=>{received=input.previousBrief;return {title:'晨报',speechText:'完整正文',categories:['ai_tech'],sources:item.sourceUrls,items:[item]};}}, {send:async()=>({accepted:0,rejected:0,invalidated:0})});
+  await service.getOrCreateToday('admin');
+  for(const items of [[],undefined]) {
+    repo.brief={...repo.brief!,title:'旧版总标题',speechText:'不应发送的旧版正文',items:items as EditorialItem[]};
+    await service.regenerateToday('重写');
+    assert.deepEqual(received,{title:'旧版总标题'});
+  }
 });
 
 test('regeneration failure, concurrent requests, and edits leave the original draft safe', async () => {
@@ -170,17 +182,27 @@ test('regeneration stops calling the provider after the daily limit', async () =
   assert.equal(calls,6);assert.equal(repo.locked,false);
 });
 
-test('OpenAI regeneration request includes supplemental instructions and previous content', async () => {
+test('OpenAI regeneration request includes supplemental instructions and only previous headlines', async () => {
   const original=globalThis.fetch;let calls=0;
   globalThis.fetch=async(_url,options)=>{
     calls++;const body=JSON.parse(options!.body as string);
-    assert.match(body.input,/增加京都展览/);assert.match(body.input,/原稿内容/);
+    assert.match(body.input,/增加京都展览/);
+    const context=body.input.match(/<previous_brief>\n(.*?)\n<\/previous_brief>/);
+    assert.deepEqual(JSON.parse(context[1]),{headlines:[item.headline,'京都展览原稿标题']});
+    assert.doesNotMatch(body.input,/原稿内容|原稿摘要|speechText":|summary":/);
+    assert.match(body.input,/默认尽量换成其他合格的新闻/);
+    assert.match(body.input,/比较后仍明显最重要时才保留/);
+    assert.match(body.input,/用户补充提示优先，可用标题指代原稿条目/);
+    assert.match(body.input,/先按编辑规则里的各类别分别搜索候选，再按编辑规则挑选新闻/);
+    assert.match(body.input,/分类比例以编辑规则为准/);
+    assert.doesNotMatch(body.input,/分类只用于标记，不设置各类配额/);
+    assert.match(body.input,/不要受原稿的选题/);
     assert.equal(body.store,false);
     const generated={title:'京都展览有新安排',speechText:'这是足够长的完整播报正文。'.repeat(10),items:[item]};
     const events=[{type:'response.web_search_call.completed'},{type:'response.output_text.delta',delta:JSON.stringify(generated)},{type:'response.completed',response:{id:'test'}}];
     return new Response(events.map(event=>`data: ${JSON.stringify(event)}\n\n`).join(''),{headers:{'content-type':'text/event-stream'}});
   };
-  try {await new OpenAIMorningBriefProvider('test-key').generate({date:'2026-10-26',categories:['japan_life'],recentItems:[],instructions:'增加京都展览',previousBrief:{title:'旧标题',speechText:'原稿内容'}});assert.equal(calls,1);}
+  try {await new OpenAIMorningBriefProvider('test-key').generate({date:'2026-10-26',categories:['japan_life'],recentItems:[],instructions:'增加京都展览',previousBrief:{headlines:[item.headline,'京都展览原稿标题']}});assert.equal(calls,1);}
   finally {globalThis.fetch=original;}
 });
 
@@ -232,7 +254,8 @@ test('OpenAI provider exposes safe API failure metadata', async () => {
 });
 
 test('OpenAI provider consumes streamed output with low-cost reasoning', async () => {
-  const fetch = globalThis.fetch; let request: any;
+  const fetch = globalThis.fetch;const info=console.info;let request:any;const logs:Record<string,unknown>[]=[];
+  console.info=(_message,detail)=>{logs.push(detail);};
   const payload = JSON.stringify({ title:'今日晨报', speechText:'这是符合要求的中文晨报内容。'.repeat(8), items:[item] });
   globalThis.fetch = async (_input, init) => {
     request = JSON.parse(String(init?.body));
@@ -248,7 +271,9 @@ test('OpenAI provider consumes streamed output with low-cost reasoning', async (
   try {
     const result = await new OpenAIMorningBriefProvider('test-key').generate({ date:'2026-09-25', categories:['ai_tech'], recentItems:[{...item,summary:"价格中的 $& 和 $' 必须原样保留"}] });
     assert.equal(result.title, item.headline); assert.equal(request.stream, true); assert.deepEqual(request.reasoning, { effort:'low' }); assert.equal(request.max_output_tokens, 12000); assert.equal(request.tool_choice,'required'); assert.match(request.instructions,/每天通常选择 8–12 条新闻/); assert.doesNotMatch(request.input,/300–700|最多 2 条|\{\{/); assert.match(request.input,/2026-09-25/); assert.ok(request.input.includes("价格中的 $& 和 $' 必须原样保留"));
-  } finally { globalThis.fetch = fetch; }
+    assert.equal(logs.find(log=>log.stage==='completed')?.webSearchCalls,1);
+    assert.match(request.input,/先按编辑规则里的各类别分别搜索候选，再按编辑规则挑选新闻/);
+  } finally { globalThis.fetch = fetch;console.info=info; }
 });
 
 test('editorial validation rejects duplicate events and accepts a material update', () => {
@@ -272,5 +297,12 @@ test('only fresh stories that were not already reported are kept', () => {
   assert.equal(result.title, '标题 updated-story');
   assert.match(result.speechText, /^早上好，今天有3条重要新闻。/);
   assert.doesNotMatch(result.speechText, /stale-story/);
-  assert.throws(() => keepFreshItems({ ...result, items: [items[0]] }, '2026-11-30', history), /48 小时/);
+  assert.throws(() => keepFreshItems({ ...result, items: [items[0]] }, '2026-11-30', history), /时间范围内/);
+});
+
+test('only Monday reaches back to Friday', () => {
+  const brief = (eventDate: string) => ({ title: item.headline, speechText: '正文', categories: ['ai_tech' as const], sources: [], items: [{ ...item, eventDate }] });
+  assert.equal(keepFreshItems(brief('2026-11-27'), '2026-11-30', []).items.length, 1);
+  assert.throws(() => keepFreshItems(brief('2026-11-26'), '2026-11-30', []));
+  assert.throws(() => keepFreshItems(brief('2026-11-28'), '2026-12-01', []));
 });

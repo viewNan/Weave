@@ -1,6 +1,8 @@
 import type { GeneratedBrief, MorningBriefProvider } from '../services/morning-brief-provider.ts';
 import { CATEGORIES } from '../config/content-policy.ts';
-import { EDITORIAL_RULES, RUNTIME_PROMPT, recentCoverageText } from '../config/editorial-policy.ts';
+import { EDITORIAL_RULES, FRESHNESS_REQUIREMENTS, RUNTIME_PROMPT, recentCoverageText } from '../config/editorial-policy.ts';
+import type { BriefPrompts } from './d1-brief-prompts.ts';
+import { freshDaysBefore } from '../services/keep-fresh-items.ts';
 import { validateGeneratedBrief } from '../services/validate-generated-brief.ts';
 
 async function openAIError(res: Response) {
@@ -44,11 +46,11 @@ async function readStreamingText(res: Response, onEvent: (type: string) => void)
  return { text, completed, responseId, usage, webSearchCalls };
 }
 
-export class OpenAIMorningBriefProvider implements MorningBriefProvider { private key:string; constructor(key:string){this.key=key;} async generate({date,categories,recentItems,instructions,previousBrief}:Parameters<MorningBriefProvider['generate']>[0]):Promise<GeneratedBrief>{
+export class OpenAIMorningBriefProvider implements MorningBriefProvider { private key:string; private prompts:BriefPrompts; constructor(key:string,prompts:BriefPrompts|null=null){this.key=key;this.prompts=prompts??{editorialRules:EDITORIAL_RULES,runtimePrompt:RUNTIME_PROMPT};} async generate({date,categories,recentItems,instructions,previousBrief}:Parameters<MorningBriefProvider['generate']>[0]):Promise<GeneratedBrief>{
  const currentTimeJST=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',dateStyle:'short',timeStyle:'long'}).format(new Date());
- const prompt=RUNTIME_PROMPT.replace('{{reportDateJST}}',()=>date).replace('{{currentTimeJST}}',()=>currentTimeJST).replace('{{historyEvents}}',()=>recentCoverageText(recentItems))
-   + `\n\n技术格式说明：category可使用 ${categories.map(c=>`${c}（${CATEGORIES[c]}）`).join('、')}，分类只用于标记，不设置各类配额。返回title、speechText、items。items为1–12条；每项包含category、eventKey、headline、summary、updateType、materialUpdateReason、eventDate、sourceUrls。new的materialUpdateReason为空字符串；material_update必须说明实质新事实。sourceUrls至少包含一个相关的HTTP(S)来源。`;
- const regenerationContext=previousBrief ? `\n\n重新生成今日播报。请根据用户补充提示修订选题及表达，重新核实涉及的事实和来源，返回完整的新播报，而不是修改说明。原稿仅供修改参考，不作为已经核实的来源。保持原有JSON格式、来源要求与事实准确性要求。\n<previous_brief>\n${JSON.stringify(previousBrief)}\n</previous_brief>\n<user_supplement>\n${JSON.stringify(instructions || '请重新选择和组织今天值得知道的内容。')}\n</user_supplement>` : '';
+ const prompt=this.prompts.runtimePrompt.replace('{{reportDateJST}}',()=>date).replace('{{currentTimeJST}}',()=>currentTimeJST).replace('{{historyEvents}}',()=>recentCoverageText(recentItems))
+   + `\n\n${FRESHNESS_REQUIREMENTS.replace('{{freshDaysBefore}}',String(freshDaysBefore(date)))}` + `\n\n技术格式说明：category可使用 ${categories.map(c=>`${c}（${CATEGORIES[c]}）`).join('、')}，分类比例以编辑规则为准。返回title、speechText、items。items为1–12条；每项包含category、eventKey、headline、summary、updateType、materialUpdateReason、eventDate、sourceUrls。new的materialUpdateReason为空字符串；material_update必须说明实质新事实。sourceUrls至少包含一个相关的HTTP(S)来源。`;
+ const regenerationContext=previousBrief ? `\n\n重新生成今日播报。请当作一次全新的选题：重新搜索候选新闻，按编辑规则及其中的分类比例独立判断，不要受原稿的选题、顺序、篇幅和措辞影响。默认尽量换成其他合格的新闻；原稿中的新闻只有在与新候选比较后仍明显最重要时才保留。原稿仅提供标题，供理解用户想改什么；用户补充提示优先，可用标题指代原稿条目。重新核实涉及的事实和来源，返回完整的新播报，而不是修改说明。原稿不作为已经核实的来源。保持原有JSON格式、来源要求与事实准确性要求。\n<previous_brief>\n${JSON.stringify(previousBrief)}\n</previous_brief>\n<user_supplement>\n${JSON.stringify(instructions || '请重新选择和组织今天值得知道的内容。')}\n</user_supplement>` : '';
  const schema={
   type:'object', additionalProperties:false, required:['title','speechText','items'],
   properties:{
@@ -62,7 +64,7 @@ export class OpenAIMorningBriefProvider implements MorningBriefProvider { privat
  const log=(stage:string, detail:Record<string,unknown>={})=>console.info('Morning brief OpenAI.',{runId,stage,elapsedMs:Date.now()-startedAt,...detail});
  try {
   log('request_started',{model:'gpt-5',reasoningEffort:'low',categoryCount:categories.length,recentItemCount:recentItems.length});
-  const res=await fetch('https://api.openai.com/v1/responses',{method:'POST',signal:controller.signal,headers:{'content-type':'application/json',authorization:`Bearer ${this.key}`},body:JSON.stringify({model:'gpt-5',reasoning:{effort:'low'},max_output_tokens:12000,tools:[{type:'web_search'}],tool_choice:'required',instructions:EDITORIAL_RULES,input:prompt+regenerationContext,store:false,stream:true,text:{format:{type:'json_schema',name:'morning_brief',strict:true,schema}}})});
+  const res=await fetch('https://api.openai.com/v1/responses',{method:'POST',signal:controller.signal,headers:{'content-type':'application/json',authorization:`Bearer ${this.key}`},body:JSON.stringify({model:'gpt-5',reasoning:{effort:'low'},max_output_tokens:12000,tools:[{type:'web_search'}],tool_choice:'required',instructions:this.prompts.editorialRules,input:prompt+regenerationContext,store:false,stream:true,text:{format:{type:'json_schema',name:'morning_brief',strict:true,schema}}})});
   const requestId=res.headers.get('x-request-id');log('response_headers',{status:res.status,requestId});
   if(!res.ok) throw await openAIError(res);
   const streamed=await readStreamingText(res,type=>{if(type==='response.created'||type==='response.in_progress'||type==='response.completed'||type==='response.failed'||type==='response.incomplete')log('stream_event',{type,requestId});});

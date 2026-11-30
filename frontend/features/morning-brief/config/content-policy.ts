@@ -3,4 +3,4 @@ export const CATEGORIES = {
   developer: '开发者', science_space: '科学 / 太空', games_culture: '游戏 / 文化', weekly_review: '本周回顾', next_week_watch: '下周关注',
 } as const;
 export type CategoryId = keyof typeof CATEGORIES;
-export const DAILY_CATEGORIES: CategoryId[] = ['international','ai_tech','business_market','science_space','japan_life'];
+export const DAILY_CATEGORIES: CategoryId[] = ['international','ai_tech','business_market','science_space','japan_life','games_culture'];

@@ -10,12 +10,10 @@ const urlList = (value: unknown) => {
   });
 };
 
-export function normalizeNewsText(text: string, count: number) {
-  let body=text.trim();
-  const opening=/^(?:#{1,6}\s*|\*{1,2})?[「“]?(?:早上好[，,！!。\s]*)?(?:今天|今日)(?:共有|一共有|一共|有)?\s*[0-9０-９一二三四五六七八九十百零〇两]+\s*条(?:重要)?新闻[。.!！：:]?[」”]?\*{0,2}\s*/u;
-  while(opening.test(body))body=body.replace(opening,'').trimStart();
-  if(!body)throw new Error('OpenAI returned an empty news body.');
-  return `早上好，今天有${count}条重要新闻。\n\n${body}`;
+// Built from the ranked items so numbering, order and the title cannot drift from the body.
+export function composeNewsText(items: Array<Pick<EditorialItem, 'headline' | 'summary'>>) {
+  const stories = items.map((item, index) => `${index + 1}. ${item.headline}\n${item.summary}`);
+  return [`早上好，今天有${items.length}条重要新闻。`, ...stories].join('\n\n');
 }
 
 export function validateGeneratedBrief(value: unknown): GeneratedBrief {
@@ -38,7 +36,9 @@ export function validateGeneratedBrief(value: unknown): GeneratedBrief {
     seen.add(item.eventKey);
     return { category: item.category as CategoryId, eventKey: item.eventKey, headline: item.headline.trim(), summary: item.summary.trim(), updateType: item.updateType, materialUpdateReason: typeof item.materialUpdateReason === 'string' ? item.materialUpdateReason.trim() : undefined, sourceUrls: item.sourceUrls as string[], ...(typeof item.eventDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.eventDate) ? { eventDate: item.eventDate } : {}) };
   });
+  const speechText = composeNewsText(items);
+  if (speechText.length > 12000) throw new Error('OpenAI returned an invalid speechText.');
   const categories = [...new Set(items.map(item => item.category))];
   const sources = [...new Set(items.flatMap(item => item.sourceUrls))];
-  return { title: items[0].headline, speechText: normalizeNewsText(raw.speechText,items.length), categories, sources, items };
+  return { title: items[0].headline, speechText, categories, sources, items };
 }

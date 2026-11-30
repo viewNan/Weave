@@ -149,14 +149,23 @@ The demonstration project builds and tests without access to that repository.
 Connecting private configuration to a deployment is a separate task; do not
 copy personal prompt contents back into tracked public source files.
 
-Morning Brief V3 retains deterministic title and opening normalization.
+Private Morning Brief prompts are read from the `private_prompts` D1 table at
+generation time; an empty table falls back to the demonstration prompts. Apply
+migration `0016_private_prompts.sql`, then upload a JSON file with
+`editorialRules` and `runtimePrompt`:
+
+```sh
+node scripts/upload-brief-prompts.mjs <prompts.json> <your-database> --remote
+```
+
+Morning Brief V3 builds the text deterministically from the ranked stories:
 New results contain 1–12 ranked stories (usually 8–12). The server derives the
-saved title from the first story and normalizes the opening using the actual
-story count. Cached records and manually edited text are not rewritten.
-One combined push previews the saved headline and up to three further stories;
+saved title from the first story and writes the opening and a numbered list of
+headlines and summaries, so the title always matches story 1. Cached records and manually edited text are not rewritten.
+One combined push is titled with story 1 and previews stories 2–4 in order;
 notification formatting never calls the model. The existing 09:50 JST schedule,
 generation lock, five-minute timeout and feature switch remain in place.
-Stories dated more than two days before the report date, or already reported
+Stories dated more than two days before the report date (three on Mondays), or already reported
 without a new development, are dropped before saving.
 Generation requires completed web search and nonempty valid source URLs, but
 source relevance and factual accuracy are not independently verified in code.
