@@ -47,14 +47,14 @@ async function readStreamingText(res: Response, onEvent: (type: string) => void)
 export class OpenAIMorningBriefProvider implements MorningBriefProvider { private key:string; constructor(key:string){this.key=key;} async generate({date,categories,recentItems,instructions,previousBrief}:Parameters<MorningBriefProvider['generate']>[0]):Promise<GeneratedBrief>{
  const currentTimeJST=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',dateStyle:'short',timeStyle:'long'}).format(new Date());
  const prompt=RUNTIME_PROMPT.replace('{{reportDateJST}}',()=>date).replace('{{currentTimeJST}}',()=>currentTimeJST).replace('{{historyEvents}}',()=>recentCoverageText(recentItems))
-   + `\n\n技术格式说明：category可使用 ${categories.map(c=>`${c}（${CATEGORIES[c]}）`).join('、')}，分类只用于标记，不设置各类配额。返回title、speechText、items。items为1–12条；每项包含category、eventKey、headline、summary、updateType、materialUpdateReason、sourceUrls。new的materialUpdateReason为空字符串；material_update必须说明实质新事实。sourceUrls至少包含一个相关的HTTP(S)来源。`;
+   + `\n\n技术格式说明：category可使用 ${categories.map(c=>`${c}（${CATEGORIES[c]}）`).join('、')}，分类只用于标记，不设置各类配额。返回title、speechText、items。items为1–12条；每项包含category、eventKey、headline、summary、updateType、materialUpdateReason、eventDate、sourceUrls。new的materialUpdateReason为空字符串；material_update必须说明实质新事实。sourceUrls至少包含一个相关的HTTP(S)来源。`;
  const regenerationContext=previousBrief ? `\n\n重新生成今日播报。请根据用户补充提示修订选题及表达，重新核实涉及的事实和来源，返回完整的新播报，而不是修改说明。原稿仅供修改参考，不作为已经核实的来源。保持原有JSON格式、来源要求与事实准确性要求。\n<previous_brief>\n${JSON.stringify(previousBrief)}\n</previous_brief>\n<user_supplement>\n${JSON.stringify(instructions || '请重新选择和组织今天值得知道的内容。')}\n</user_supplement>` : '';
  const schema={
   type:'object', additionalProperties:false, required:['title','speechText','items'],
   properties:{
    title:{type:'string'}, speechText:{type:'string'},
-   items:{type:'array',minItems:1,maxItems:12,items:{type:'object',additionalProperties:false,required:['category','eventKey','headline','summary','updateType','materialUpdateReason','sourceUrls'],properties:{
-    category:{type:'string',enum:categories}, eventKey:{type:'string'}, headline:{type:'string'}, summary:{type:'string'}, updateType:{type:'string',enum:['new','material_update']}, materialUpdateReason:{type:'string'}, sourceUrls:{type:'array',minItems:1,maxItems:8,items:{type:'string'}},
+   items:{type:'array',minItems:1,maxItems:12,items:{type:'object',additionalProperties:false,required:['category','eventKey','headline','summary','updateType','materialUpdateReason','eventDate','sourceUrls'],properties:{
+    category:{type:'string',enum:categories}, eventKey:{type:'string'}, headline:{type:'string'}, summary:{type:'string'}, updateType:{type:'string',enum:['new','material_update']}, materialUpdateReason:{type:'string'}, eventDate:{type:'string'}, sourceUrls:{type:'array',minItems:1,maxItems:8,items:{type:'string'}},
    }}},
   },
  };

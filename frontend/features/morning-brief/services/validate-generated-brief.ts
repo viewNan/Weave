@@ -36,7 +36,7 @@ export function validateGeneratedBrief(value: unknown): GeneratedBrief {
     if (item.updateType === 'material_update' && (typeof item.materialUpdateReason !== 'string' || !item.materialUpdateReason.trim())) throw new Error('OpenAI returned an update without its new fact.');
     if (!urlList(item.sourceUrls)) throw new Error('OpenAI returned invalid sources.');
     seen.add(item.eventKey);
-    return { category: item.category as CategoryId, eventKey: item.eventKey, headline: item.headline.trim(), summary: item.summary.trim(), updateType: item.updateType, materialUpdateReason: typeof item.materialUpdateReason === 'string' ? item.materialUpdateReason.trim() : undefined, sourceUrls: item.sourceUrls as string[] };
+    return { category: item.category as CategoryId, eventKey: item.eventKey, headline: item.headline.trim(), summary: item.summary.trim(), updateType: item.updateType, materialUpdateReason: typeof item.materialUpdateReason === 'string' ? item.materialUpdateReason.trim() : undefined, sourceUrls: item.sourceUrls as string[], ...(typeof item.eventDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.eventDate) ? { eventDate: item.eventDate } : {}) };
   });
   const categories = [...new Set(items.map(item => item.category))];
   const sources = [...new Set(items.flatMap(item => item.sourceUrls))];

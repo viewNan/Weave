@@ -5,6 +5,7 @@ import { todayJst } from '../server/jst-date.ts';
 import type { FeaturePreferences } from '../../push/preferences.ts';
 import { validateGeneratedBrief } from './validate-generated-brief.ts';
 import { briefNotification } from './brief-notification.ts';
+import { keepFreshItems } from './keep-fresh-items.ts';
 
 type Notifier = { send(input: { title: string; body: string; url: string; type: string }): Promise<{ accepted: number; rejected: number; invalidated: number; skipped?: boolean }> };
 
@@ -33,7 +34,7 @@ export class MorningBriefService {
     try {const again=await this.repo.find(date);if(again)return {...again,created:false};
     const recentItems=await this.repo.recentItems(date,7);
     await this.requireEnabled();
-    const generated=validateGeneratedBrief(await this.provider.generate({date,categories:DAILY_CATEGORIES,recentItems}));const now=new Date().toISOString();
+    const generated=keepFreshItems(validateGeneratedBrief(await this.provider.generate({date,categories:DAILY_CATEGORIES,recentItems})),date,recentItems);const now=new Date().toISOString();
     const brief: Brief = { date, title: generated.title, speechText: generated.speechText, categories: generated.categories, sources: generated.sources, items:generated.items, generatedAt: now, updatedAt: now, manuallyEditedAt: null, shortcutLastAccessedAt: client==='shortcut'?accessedAt:null, pushStatus: 'pending', pushAccepted: 0, pushRejected: 0, pushInvalidated: 0, pushSentAt: null };
     await this.repo.insert(brief);
     return { ...brief, created: true };
@@ -56,7 +57,7 @@ export class MorningBriefService {
       await this.requireEnabled();
       // Failed attempts count too: the provider may already have charged for them.
       if (!await this.repo.claimRegeneration(date,DAILY_REGENERATION_LIMIT)) throw new Error('今天重新生成次数已达上限。');
-      const generated=validateGeneratedBrief(await this.provider.generate({date,categories:DAILY_CATEGORIES,recentItems,instructions:instructions.trim(),previousBrief:{title:previous.title,speechText:previous.speechText}}));
+      const generated=keepFreshItems(validateGeneratedBrief(await this.provider.generate({date,categories:DAILY_CATEGORIES,recentItems,instructions:instructions.trim(),previousBrief:{title:previous.title,speechText:previous.speechText}})),date,recentItems);
       const now=new Date().toISOString();
       const brief:Brief={...previous,...generated,generatedAt:now,updatedAt:now,manuallyEditedAt:null,pushStatus:'pending',pushAccepted:0,pushRejected:0,pushInvalidated:0,pushSentAt:null};
       if (!await this.repo.replace(brief,previous.updatedAt)) throw new Error('生成期间原稿已被修改，新结果未覆盖原稿，请刷新后重试。');

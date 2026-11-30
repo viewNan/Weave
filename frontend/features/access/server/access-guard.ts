@@ -4,7 +4,7 @@ export type AccessEnv = { ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string; ACCE
 type AccessKey = JsonWebKey & { kid?: string };
 type Dependencies = { fetchKeys?: (url: string) => Promise<AccessKey[]>; now?: () => number };
 
-// /files and /morning-brief only redirect into /console.
+// Readable without sign-in. /morning-brief is a read-only page; /files only redirects into /console.
 const publicPaths = new Set(['/', '/files', '/morning-brief', '/sw.js', '/manifest.webmanifest', '/icon', '/apple-icon', '/favicon.ico']);
 // Called by trusted scripts; the route checks its own Bearer token.
 const tokenPaths = new Set(['/api/internal/notifications']);
@@ -54,7 +54,9 @@ const deny = (status: number, error: string) => Response.json({ error }, { statu
 /** Returns a rejection response, or null when the request may continue. */
 export async function guardRequest(request: Request, env: AccessEnv, dependencies: Dependencies = {}): Promise<Response | null> {
   const { hostname, pathname } = new URL(request.url);
-  if (publicPaths.has(pathname) || tokenPaths.has(pathname) || pathname.startsWith('/_next/static/')) return null;
+  const reading = request.method === 'GET' || request.method === 'HEAD';
+  if (reading && (publicPaths.has(pathname) || pathname.startsWith('/_next/static/'))) return null;
+  if (tokenPaths.has(pathname)) return null;
   if (env.ACCESS_LOCAL_BYPASS === 'true' && localHosts.has(hostname)) return null;
 
   const issuer = env.ACCESS_TEAM_DOMAIN?.trim().replace(/\/+$/, '') ?? '';

@@ -32,6 +32,14 @@ test('homepage assets and the Bearer-token endpoint stay reachable', async () =>
   }
 });
 
+test('public pages are read-only without a token', async () => {
+  assert.equal((await guardRequest(new Request('https://weave.example/morning-brief?date=2026-11-30'), env, dependencies)), null);
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    for (const path of ['/morning-brief', '/']) assert.equal(await status(new Request(`https://weave.example${path}`, { method })), 403, `${method} ${path}`);
+  }
+  for (const path of ['/morning-brief/x', '/api/internal/morning-brief/history']) assert.equal(await status(request(path)), 403, path);
+});
+
 test('missing or malformed configuration fails closed', async () => {
   const signed = { 'cf-access-jwt-assertion': await token() };
   for (const config of [{}, { ACCESS_TEAM_DOMAIN: issuer }, { ACCESS_TEAM_DOMAIN: 'https://evil.example', ACCESS_AUD: 'aud-main' }]) {

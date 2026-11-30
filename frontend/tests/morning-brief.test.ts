@@ -8,8 +8,10 @@ import { OpenAIMorningBriefProvider } from '../features/morning-brief/infrastruc
 import { validateGeneratedBrief } from '../features/morning-brief/services/validate-generated-brief.ts';
 import type { Brief, MorningBriefRepository } from '../features/morning-brief/repositories/morning-brief-repository.ts';
 import type { EditorialItem } from '../features/morning-brief/config/editorial-policy.ts';
+import { keepFreshItems } from '../features/morning-brief/services/keep-fresh-items.ts';
+import { todayJst } from '../features/morning-brief/server/jst-date.ts';
 
-const item: EditorialItem = { category: 'ai_tech', eventKey: 'openai-model-release', headline: '模型发布', summary: '正式发布了新的模型。', updateType: 'new', sourceUrls: ['https://example.com/release'] };
+const item: EditorialItem = { category: 'ai_tech', eventKey: 'openai-model-release', headline: '模型发布', summary: '正式发布了新的模型。', updateType: 'new', eventDate: todayJst(), sourceUrls: ['https://example.com/release'] };
 
 class MemoryRepository implements MorningBriefRepository {
   locked=false; regenerations=0;
@@ -253,4 +255,22 @@ test('editorial validation rejects duplicate events and accepts a material updat
   const valid = validateGeneratedBrief({ title:'晨报', speechText:'这是符合要求的中文晨报内容。'.repeat(8), items:[{ ...item, updateType:'material_update', materialUpdateReason:'官方公布了日期。' }] });
   assert.equal(valid.items[0].updateType, 'material_update');
   assert.throws(() => validateGeneratedBrief({ title:'晨报', speechText:'这是符合要求的中文晨报内容。'.repeat(8), items:[item, item] }), /duplicate/);
+});
+
+test('only fresh stories that were not already reported are kept', () => {
+  const story = (eventKey: string, eventDate: string | undefined, extra: Partial<EditorialItem> = {}): EditorialItem => ({ ...item, eventKey, headline: `标题 ${eventKey}`, summary: `摘要 ${eventKey}`, eventDate, sourceUrls: [`https://example.com/${eventKey}`], ...extra });
+  const history = [story('old-story', '2026-11-27'), story('updated-story', '2026-11-27')];
+  const items = [
+    story('stale-story', '2026-11-20'), story('undated-story', undefined), story('future-story', '2026-12-01'),
+    story('old-story', '2026-11-29'),
+    story('renamed-story', '2026-11-29', { sourceUrls: ['https://example.com/old-story/?utm=1'] }),
+    story('updated-story', '2026-11-29', { updateType: 'material_update', materialUpdateReason: '新进展', sourceUrls: ['https://example.com/updated-story-2'] }),
+    story('fresh-story', '2026-11-28'), story('today-story', '2026-11-30'),
+  ];
+  const result = keepFreshItems({ title: items[0].headline, speechText: '原文提到标题 stale-story', categories: ['ai_tech'], sources: [], items }, '2026-11-30', history);
+  assert.deepEqual(result.items.map(value => value.eventKey), ['updated-story', 'fresh-story', 'today-story']);
+  assert.equal(result.title, '标题 updated-story');
+  assert.match(result.speechText, /^早上好，今天有3条重要新闻。/);
+  assert.doesNotMatch(result.speechText, /stale-story/);
+  assert.throws(() => keepFreshItems({ ...result, items: [items[0]] }, '2026-11-30', history), /48 小时/);
 });

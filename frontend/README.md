@@ -22,7 +22,8 @@ npm run build
 ## Access protection (required before deploying)
 
 `worker.mjs` verifies a Cloudflare Access token on every request except the
-homepage, its static assets, the `/files` and `/morning-brief` redirects, and
+homepage, its static assets, the read-only `/morning-brief` page, the `/files`
+redirect, and
 `/api/internal/notifications` (which checks its own Bearer token). While
 `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` is empty, protected paths return 503.
 
@@ -155,6 +156,8 @@ story count. Cached records and manually edited text are not rewritten.
 One combined push previews the saved headline and up to three further stories;
 notification formatting never calls the model. The existing 09:50 JST schedule,
 generation lock, five-minute timeout and feature switch remain in place.
+Stories dated more than two days before the report date, or already reported
+without a new development, are dropped before saving.
 Generation requires completed web search and nonempty valid source URLs, but
 source relevance and factual accuracy are not independently verified in code.
 The output ceiling is 12,000 tokens to accommodate the longer text and duplicated
