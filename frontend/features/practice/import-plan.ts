@@ -1,4 +1,4 @@
-import { normalized, questionCode, type Dashboard, type ImportChange, type ImportFields, type PracticeItem } from './domain.ts';
+import { codeCategory, normalized, questionCode, type Dashboard, type ImportChange, type ImportFields, type PracticeItem } from './domain.ts';
 import type { ImportItem, ImportResult } from './import-format.ts';
 
 /** One row to insert (`revision` null) or to update. */
@@ -24,9 +24,14 @@ export function planImport(parsed: ImportResult, existing: Dashboard) {
   const touched = new Map<string, number>();
 
   for (const group of parsed.groups) {
-    const candidates = group.prefix ? existing.groups.filter(value => value.name.toUpperCase().startsWith(`${group.prefix}.`)) : [];
+    let candidates = group.prefix ? existing.groups.filter(value => value.name.toUpperCase().startsWith(`${group.prefix}.`)) : [];
+    if (group.prefix && !candidates.length) candidates = existing.groups.filter(value => !value.archived && existing.items.some(item => item.group_id === value.id && codeCategory(item.code) === group.prefix));
     if (group.prefix && candidates.length !== 1) { for (const item of group.items) fail(item.line, '编号字母没有唯一对应的大分类，请添加字母加点的分类定义。'); continue; }
-    const current = group.prefix ? candidates[0] : existing.groups.find(value => normalized(value.name) === normalized(group.name));
+    const exact = existing.groups.find(value => normalized(value.name) === normalized(group.name));
+    const bareName = (name: string) => normalized(name).replace(/^[A-Za-z]\.\s*/u, '');
+    const aliases = !group.prefix && !exact ? existing.groups.filter(value => bareName(value.name) === bareName(group.name)) : [];
+    if (aliases.length > 1) { fail(group.line, '去掉字母前缀后有多个同名分类，请使用完整分类名。'); continue; }
+    const current = group.prefix ? candidates[0] : exact ?? aliases[0];
     if (current?.archived) { fail(group.line, '同名分类已归档，请在管理中明确恢复后再导入。'); continue; }
     let groupId = current?.id;
     if (!groupId) {

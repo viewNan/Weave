@@ -8,10 +8,11 @@ import { Checkbox } from '../../../components/ui/checkbox';
 import { Dialog } from '../../../components/ui/dialog';
 import { DropdownMenu, DropdownMenuItem } from '../../../components/ui/dropdown-menu';
 import { Input } from '../../../components/ui/input';
+import { Switch } from '../../../components/ui/switch';
 import { TabsList, TabsTrigger } from '../../../components/ui/tabs';
 import { Textarea } from '../../../components/ui/textarea';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { filterItems, displayCode, ratingLabels, studyDay, type Rating, MAX_SCRIPT, nextStudyDayDelay, practiceQueue, type Attempt, type Dashboard, type ImportChange, type PracticeGroup, type PracticeItem, type StatusFilter } from '../domain';
+import { filterItems, isDeepDive, listItems, displayCode, ratingLabels, studyDay, type Rating, MAX_SCRIPT, nextStudyDayDelay, practiceQueue, type Attempt, type Dashboard, type ImportChange, type PracticeGroup, type PracticeItem, type StatusFilter } from '../domain';
 import { exportMarkdown, type PracticeExportSnapshot } from '../export';
 import { importInstructions, parseImport, type ImportResult } from '../import-format';
 import DetailContent from './DetailContent';
@@ -54,6 +55,9 @@ export default function PracticeWorkspace() {
   const [setName, setSetName] = useState(''), [groupName, setGroupName] = useState(''), [goal, setGoal] = useState('');
   const [targetSetId, setTargetSetId] = useState('');
   const [shuffle, setShuffle] = useState(false);
+  const [deep, setDeep] = useState(false);
+  useEffect(() => { try { setDeep(localStorage.getItem('practice-deep') === '1'); } catch {} }, []);
+  function changeDeep(value: boolean) { setDeep(value); try { localStorage.setItem('practice-deep', value ? '1' : '0'); } catch {} }
   useEffect(() => { try { setShuffle(localStorage.getItem('practice-shuffle') === '1'); } catch {} }, []);
   function changeShuffle(value: boolean) { setShuffle(value); try { localStorage.setItem('practice-shuffle', value ? '1' : '0'); } catch {} }
   const load = useCallback(async (setIds = selectedSets.current) => {
@@ -133,11 +137,14 @@ export default function PracticeWorkspace() {
     setStatus('all'); setSearch(''); setCategoryId(''); setSelected(null);
     void load(next).catch(value => setError(value.message));
   }
-  const selectedCategory = activeGroups.some(group => group.id === categoryId) ? categoryId : '';
-  const contentItems = activeGroups.flatMap(group => activeItems.filter(item => item.group_id === group.id));
-  const visible = filterItems(contentItems, selectedCategory, status, search);
+  const contentItems = listItems(activeItems, activeGroups, true);
+  const listContent = deep ? contentItems : contentItems.filter(item => !isDeepDive(item.code));
+  const listGroups = activeGroups.filter(group => listContent.some(item => item.group_id === group.id));
+  const selectedCategory = listGroups.some(group => group.id === categoryId) ? categoryId : '';
+  const visible = filterItems(listContent, selectedCategory, status, search);
   const picked = visible.filter(item => selected?.has(item.id));
   const detailItem = data?.items.find(item => item.id === detailId);
+  const aiInstructions = `${language === 'en' ? importInstructionsEnglish : importInstructions}\n${t('列表编号支持 A01、S1-01 和深挖 SA01、sf3、SA01-2；深挖按第二个字母归类（SA 属于 A），S1-01 仍属于 S。未声明字母时优先匹配目标集的 A. 等前缀分类，否则按已有常规或深挖编号寻找唯一未归档分类；无法唯一确定会报行号错误。分类先精确匹配，否则去掉两侧开头的 X. 前缀后唯一同名则复用；有歧义请使用完整分类名。忽略表头：对应主干大类、深挖新编号。')}`;
   const parsed = useMemo(() => parseImport(source), [source]);
   const importErrors = preview?.errors ?? parsed.errors;
   function editItem(item?: PracticeItem, groupId = selectedCategory || activeGroups[0]?.id || '') {
@@ -224,10 +231,11 @@ export default function PracticeWorkspace() {
         </div>
       </header>
       <div className="flex flex-col gap-2">
-        <div className="min-w-0"><TabsList role="group" aria-label={t('筛选大分类')} className="h-auto max-w-full flex-wrap !justify-start">{[{ id: '', name: t('全部') }, ...activeGroups].map(group => <TabsTrigger key={group.id} type="button" className="min-h-9" active={selectedCategory === group.id} aria-pressed={selectedCategory === group.id} onClick={() => setCategoryId(group.id)}>{group.name}</TabsTrigger>)}</TabsList></div>
+        <div className="min-w-0"><TabsList role="group" aria-label={t('筛选大分类')} className="h-auto max-w-full flex-wrap !justify-start">{[{ id: '', name: t('全部') }, ...listGroups].map(group => <TabsTrigger key={group.id} type="button" className="min-h-9" active={selectedCategory === group.id} aria-pressed={selectedCategory === group.id} onClick={() => setCategoryId(group.id)}>{group.name}</TabsTrigger>)}</TabsList></div>
         <div className="flex flex-wrap items-center gap-2">
           <Input className="h-11 w-full min-w-0 sm:w-44" aria-label={t('搜索编号、题目或要点')} placeholder={t('搜索')} value={search} onChange={event => setSearch(event.target.value)}/>
           <select aria-label={t('筛选')} className={selectStyle} value={status} onChange={event => setStatus(event.target.value as StatusFilter)}><option value="all">{t('全部')}</option><option value="starred">{t('星标')}</option><option value="unfinished">{t('未满级')}</option></select>
+          {activeItems.some(item => isDeepDive(item.code)) && <label className="flex h-11 cursor-pointer items-center gap-2 text-xs"><Switch checked={deep} aria-label={t('深挖')} onClick={() => changeDeep(!deep)}/><span>{t('深挖')}</span></label>}
           <Button className="ml-auto h-11" disabled={busy || !visible.length} onClick={() => startSession(visible)}><Play size={15}/>{t('开始练习')}</Button>
         </div>
       </div>
@@ -258,7 +266,7 @@ export default function PracticeWorkspace() {
 
     {modal === 'import' && data && dialog(t('导入练习内容'), () => setModal(null), <>
       <p className="text-sm text-muted-foreground">{t('按 ID、题号、code 或同分类同题目匹配：已有题目只更新内容，练习记录保留；其余新增。')}</p>{targetPicker}
-      <details className="rounded-md border p-3"><summary className="cursor-pointer text-sm font-medium">{t('导入规则 / 给 AI 的整理指令')}</summary><pre className="mt-3 whitespace-pre-wrap break-words text-xs leading-6">{language === 'en' ? importInstructionsEnglish : importInstructions}</pre><Button className="mt-3" variant="outline" onClick={() => { void navigator.clipboard.writeText(language === 'en' ? importInstructionsEnglish : importInstructions).then(() => setNotice('已复制。')).catch(() => setError('复制失败，请手动选择文本。')); }}>{t('复制指令')}</Button></details>
+      <details className="rounded-md border p-3"><summary className="cursor-pointer text-sm font-medium">{t('导入规则 / 给 AI 的整理指令')}</summary><pre className="mt-3 whitespace-pre-wrap break-words text-xs leading-6">{aiInstructions}</pre><Button className="mt-3" variant="outline" onClick={() => { void navigator.clipboard.writeText(aiInstructions).then(() => setNotice('已复制。')).catch(() => setError('复制失败，请手动选择文本。')); }}>{t('复制指令')}</Button></details>
       <label className="block space-y-2 text-sm"><span>{t('粘贴导入文本（Markdown、JSON 或列表）')}</span><Textarea className="min-h-64 font-mono text-sm" disabled={busy} value={source} onChange={event => { setSource(event.target.value); setPreview(null); }} placeholder={'# …\nQ: …\nA:\n…'}/></label>
       {source.trim() && <p className="text-sm">{t('识别到 {0} 个分类、{1} 道题。', parsed.groups.length, parsed.count)}</p>}
       {importErrors.length > 0 && source.trim() && <ul role="alert" className="space-y-1 text-sm text-destructive">{importErrors.map((error, index) => <li key={index}>{t(source.trim().replace(/^```\w*\s*/u, '').match(/^[[{]/u) ? '第 {0} 项：{1}' : '第 {0} 行：{1}', error.line, t(error.message))}</li>)}</ul>}

@@ -38,6 +38,14 @@ export function practicePriority(rating: Rating | null) {
 }
 
 export type StatusFilter = 'all' | 'starred' | 'unfinished';
+export function isDeepDive(code: string) { return /^S[A-Za-z]\d/iu.test(code); }
+/** Plain import codes use the second letter for deep dives; S1-01 still belongs to S. */
+export function codeCategory(code: string) { return /^(?:S[A-Za-z]|[A-Za-z])\d+(?:-\d+)?$/iu.test(code) ? code[isDeepDive(code) ? 1 : 0].toUpperCase() : ''; }
+/** Preserve category and question order, putting deep dives last inside each category. */
+export function listItems(items: PracticeItem[], groups: Pick<PracticeGroup, 'id'>[], deep: boolean) {
+  return groups.flatMap(group => items.filter(item => item.group_id === group.id && (deep || !isDeepDive(item.code)))
+    .sort((a, b) => Number(isDeepDive(a.code)) - Number(isDeepDive(b.code))));
+}
 export function filterItems(items: PracticeItem[], groupId: string, status: StatusFilter, search: string) {
   const query = search.trim().toLocaleLowerCase();
   return items.filter(item => (!groupId || item.group_id === groupId) &&

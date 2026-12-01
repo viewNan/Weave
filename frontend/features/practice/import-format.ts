@@ -1,4 +1,4 @@
-import { isWebUrl, MAX_SCRIPT, normalized } from './domain.ts';
+import { codeCategory, isWebUrl, MAX_SCRIPT, normalized } from './domain.ts';
 
 export const importInstructions = `请把材料整理成 Weave 导入格式，只输出文本：
 # 大分类名称
@@ -140,8 +140,8 @@ function validate(groups: ImportGroup[], errors: ImportResult['errors']): Import
 /** Undefined letter categories are resolved by the database-aware planner. */
 function parsePlain(lines: string[], fail: (line: number, message: string) => void) {
   const groups: ImportGroup[] = [], names = new Map<string, string>();
-  const category = /^([A-Za-z])\.\s*(.+)$/u, code = /^[A-Za-z]\d+(?:-\d+)?$/u;
-  const header = /^(?:标号|题目|题目分类|关键词提示.*|对应主干大类)$/u;
+  const category = /^([A-Za-z])\.\s*(.+)$/u, code = /^(?:S[A-Za-z]|[A-Za-z])\d+(?:-\d+)?$/iu;
+  const header = /^(?:标号|题目|题目分类|关键词提示.*|对应主干大类|深挖新编号)$/u;
   for (const raw of lines) { const match = category.exec(raw.trim()); if (match) { const prefix = match[1].toUpperCase(), previous = names.get(prefix); if (previous && normalized(previous) !== normalized(raw)) fail(lines.indexOf(raw) + 1, '同一字母的大分类定义不一致。'); names.set(prefix, raw.trim()); } }
   let item: ImportItem | undefined, stage = 0;
   const finish = () => { if (item && stage < 3) fail(item.line, '记录需要题目和以型结尾的题目分类。'); item = undefined; stage = 0; };
@@ -151,7 +151,7 @@ function parsePlain(lines: string[], fail: (line: number, message: string) => vo
     if (category.test(line)) { finish(); continue; }
     const cells = raw.split('\t'), isRow = cells.length > 1 && code.test(cells[0].trim());
     if (code.test(line) || isRow) {
-      finish(); const value = isRow ? cells[0].trim() : line, prefix = value[0].toUpperCase();
+      finish(); const value = isRow ? cells[0].trim() : line, prefix = codeCategory(value);
       const group = findGroup(groups, names.get(prefix) ?? prefix, number); if (!names.has(prefix)) group.prefix = prefix;
       item = emptyItem('', number); item.code = value; group.items.push(item); stage = 1;
       if (isRow) {
