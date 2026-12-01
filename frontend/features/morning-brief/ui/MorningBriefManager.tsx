@@ -8,12 +8,14 @@ import { Button } from '../../../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/card';
 import { Textarea } from '../../../components/ui/textarea';
 import { todayJst } from '../server/jst-date';
+import BriefSubscribe from './BriefSubscribe';
 
 const headers = { 'content-type': 'application/json', 'x-weave-client': 'admin' };
 type Brief = { date:string; title:string; speechText:string; items?:Array<{category?:string;eventKey:string;headline:string;summary:string;updateType:string;sourceUrls?:string[]}>; pushStatus:string; pushAccepted:number; pushRejected:number; generatedAt:string; manuallyEditedAt:string|null };
 const pushLabel = (brief: Brief | null) => !brief ? '等待生成' : ({ pending:'待推送', sent:'已推送', partial:'部分送达', failed:'推送失败', sending:'推送中' }[brief.pushStatus] || '待推送');
 
-export default function MorningBriefManager() {
+// Signed-in visitors (the owner or invited friends) can subscribe this device to the brief here too.
+export default function MorningBriefManager({ vapidPublicKey = null }: { vapidPublicKey?: string | null }) {
   const { t } = useLanguage();
 
   const [brief, setBrief] = useState<Brief | null>(null); const [history, setHistory] = useState<Brief[]>([]); const [status, setStatus] = useState(''); const [text, setText] = useState(''); const [loading, setLoading] = useState(false); const [saving, setSaving] = useState(false); const [pushing, setPushing] = useState(false);
@@ -42,6 +44,7 @@ export default function MorningBriefManager() {
   async function push() { if (!brief) return; setPushing(true); try { const response = await fetch('/api/internal/morning-brief/push', { method:'POST', headers }); const data = await response.json(); if (!response.ok) throw new Error(data.error || t("推送失败。")); openBrief(data); setStatus(data.pushStatus === 'sent' ? t("晨报已推送。") : t("晨报推送未完全送达。")); } catch (error) { setStatus(error instanceof Error ? error.message : t("推送失败。")); } finally { setPushing(false); } }
   return <div className="mx-auto w-full max-w-6xl select-text space-y-6 p-6 md:p-10">
     <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start"><div><h1 className="text-3xl font-semibold tracking-tight">{t("全球晨报")}</h1><div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><span>{currentDate}</span>{brief && <Badge variant="outline">{t(pushLabel(brief))}</Badge>}</div>{status && <p className="mt-2 text-sm text-muted-foreground" aria-live="polite">{t(status)}</p>}</div><div className="flex gap-2"><Button variant="outline" disabled={busy} onClick={() => refresh().catch(() => setStatus(t("刷新失败。")))}><RefreshCw size={15}/>{t("刷新")}</Button><Button onClick={generate} disabled={busy}>{loading ? <LoaderCircle className="animate-spin" size={16}/> : <Sparkles size={16}/>}{t("生成今日晨报")}</Button></div></header>
+    <BriefSubscribe vapidPublicKey={vapidPublicKey} />
     <div><Button variant="outline" disabled={busy} aria-expanded={regenerateOpen} aria-controls="regenerate-brief" onClick={()=>{setRegenerateOpen(value=>!value);setRegenerateError('');}}><RefreshCw size={16}/>{t("重新生成今日播报")}</Button></div>
     {regenerateOpen && <Card id="regenerate-brief"><CardHeader><CardTitle>{t("重新生成今日播报")}</CardTitle><CardDescription>{t("填写想补充、删去或调整的内容。确认后会调用 AI 重新生成，成功后替换今日原稿；失败保留原稿，不会自动推送。")}</CardDescription></CardHeader><CardContent><form className="space-y-4" onSubmit={regenerate}>
       <label htmlFor="brief-instructions" className="block text-sm font-medium">{t("补充提示（可选）")}</label>
