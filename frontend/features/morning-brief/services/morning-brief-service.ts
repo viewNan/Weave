@@ -64,10 +64,11 @@ export class MorningBriefService {
       return brief;
     } finally {await this.repo.releaseGeneration(date,owner);}
   }
-  async pushToday() {
+  // The scheduled run pushes once a day; the manual button passes resend to push an already-sent brief again.
+  async pushToday({ resend = false }: { resend?: boolean } = {}) {
     await this.requireEnabled();
     const date = todayJst(); const brief = await this.repo.find(date); if (!brief) throw new Error('今天还没有可推送的晨报。');
-    if (!await this.repo.claimPush(date)) throw new Error('今日晨报已推送或正在推送。');
+    if (!await this.repo.claimPush(date, resend)) throw new Error(resend ? '今日晨报正在推送，请稍候。' : '今日晨报已推送或正在推送。');
     try { const p = await this.notifier.send(briefNotification(brief)); if (p.skipped) { await this.repo.updatePush(date, { status:brief.pushStatus, accepted:brief.pushAccepted, rejected:brief.pushRejected, invalidated:brief.pushInvalidated, sentAt:brief.pushSentAt }); return brief; } const status = !p.accepted ? 'failed' : p.rejected ? 'partial' : 'sent'; await this.repo.updatePush(date, { status, accepted:p.accepted, rejected:p.rejected, invalidated:p.invalidated, sentAt:new Date().toISOString() }); return { ...brief, pushStatus:status, pushAccepted:p.accepted, pushRejected:p.rejected, pushInvalidated:p.invalidated, pushSentAt:new Date().toISOString() }; }
     catch { await this.repo.updatePush(date, { status:'failed', accepted:0, rejected:0, invalidated:0, sentAt:null }); return { ...brief, pushStatus:'failed' }; }
   }
