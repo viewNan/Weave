@@ -2,10 +2,11 @@
 import { LanguageSwitcher, useLanguage } from '../../../shared/i18n/LanguageProvider';
 import { Badge } from '../../../components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card';
+import BriefSubscribe from './BriefSubscribe';
 
 export type PublicBriefData = { date: string; title: string; speechText: string; sources: Array<{ headline: string; urls: string[] }> };
 
-export default function PublicBrief({ brief, dates }: { brief: PublicBriefData | null; dates: string[] }) {
+export default function PublicBrief({ brief, dates, vapidPublicKey }: { brief: PublicBriefData | null; dates: string[]; vapidPublicKey: string | null }) {
   const { t } = useLanguage();
   return <div className="console-root"><main>
     <div className="mx-auto w-full max-w-3xl select-text space-y-6 p-6 md:p-10">
@@ -15,6 +16,7 @@ export default function PublicBrief({ brief, dates }: { brief: PublicBriefData |
           {dates.map(date => <a key={date} href={`/morning-brief?date=${date}`} aria-current={date === brief?.date ? 'page' : undefined}><Badge variant={date === brief?.date ? 'default' : 'outline'}>{date}</Badge></a>)}
         </nav>
       </header>
+      <BriefSubscribe vapidPublicKey={vapidPublicKey} />
       {!brief ? <p className="text-muted-foreground">{t('还没有可以查看的晨报。')}</p> : <>
         <Card>
           <CardHeader><CardTitle className="leading-snug">{brief.title}</CardTitle></CardHeader>

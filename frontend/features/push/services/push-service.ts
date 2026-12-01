@@ -1,4 +1,4 @@
-import type { PushSubscriptionRecord, PushSubscriptionRepository } from '../repositories/push-subscription-repository';
+import type { PushAudience, PushSubscriptionRecord, PushSubscriptionRepository } from '../repositories/push-subscription-repository';
 
 type VapidConfig = { publicKey: string; privateKey: string; subject: string };
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -85,10 +85,10 @@ export class PushService {
     this.vapid = vapid;
   }
 
-  async subscribe(subscription: PushSubscriptionRecord) {
+  async subscribe(subscription: PushSubscriptionRecord, audience: PushAudience = 'owner') {
     if (!subscription.endpoint || !subscription.p256dh || !subscription.auth) throw new Error('Invalid PushSubscription.');
     if (!isPushEndpoint(subscription.endpoint)) throw new Error('Unsupported push service endpoint.');
-    await this.subscriptions.upsert(subscription);
+    await this.subscriptions.upsert(subscription, audience);
   }
 
   async send(subscription: PushSubscriptionRecord, message: PushMessage): Promise<PushProviderResult> {
@@ -98,7 +98,8 @@ export class PushService {
         Authorization: await vapidAuthorization(subscription.endpoint, this.vapid),
         'Content-Encoding': 'aes128gcm',
         'Content-Type': 'application/octet-stream',
-        TTL: '60',
+        // Push services keep an undelivered message for this many seconds while the device is unreachable.
+        TTL: String(6 * 60 * 60),
         Urgency: 'high',
       },
       body: await encrypt(subscription, JSON.stringify(message)),

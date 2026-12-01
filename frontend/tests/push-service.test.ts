@@ -61,3 +61,15 @@ test('notifications fan out to active subscriptions and remove 404/410 subscript
   assert.deepEqual({ accepted: result.accepted, rejected: result.rejected, invalidated: result.invalidated }, { accepted: 1, rejected: 0, invalidated: 1 });
   assert.deepEqual(removed, ['https://push.example/gone']);
 });
+
+test('only the Morning Brief reaches public brief-only subscriptions', async () => {
+  const calls: Array<boolean | undefined> = [];
+  const service = new NotificationService({
+    upsert: async () => {}, findByEndpoint: async () => null, deleteByEndpoint: async () => {},
+    listActive: async (options) => { calls.push(options?.includePublic); return []; },
+  }, { send: async () => ({ accepted: true, providerStatus: 201, providerBody: null }) });
+  await service.send({ title: 'Brief', body: 'News', type: 'morning_brief' });
+  await service.send({ title: 'Eat', body: 'Dinner', type: 'daily_recipe' });
+  await service.send({ title: 'Test', body: 'Ping', type: 'test' });
+  assert.deepEqual(calls, [true, false, false]);
+});

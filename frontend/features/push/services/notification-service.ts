@@ -33,7 +33,8 @@ export class NotificationService {
 
     const result: NotificationResult = { accepted: 0, rejected: 0, invalidated: 0, providerResults: [] };
     if (isNotificationActivity(notification.type) && this.preferences && !(await this.preferences.read())[notification.type]) return { ...result, skipped: true };
-    for (const subscription of await this.subscriptions.listActive()) {
+    // Public sign-ups only receive the Morning Brief.
+    for (const subscription of await this.subscriptions.listActive({ includePublic: notification.type === 'morning_brief' })) {
       try {
         const provider = await this.push.send(subscription, notification);
         result.providerResults.push({ providerStatus: provider.providerStatus });

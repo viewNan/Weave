@@ -6,6 +6,8 @@ type Dependencies = { fetchKeys?: (url: string) => Promise<AccessKey[]>; now?: (
 
 // Readable without sign-in. /morning-brief is a read-only page; /files only redirects into /console.
 const publicPaths = new Set(['/', '/files', '/morning-brief', '/sw.js', '/manifest.webmanifest', '/icon', '/apple-icon', '/favicon.ico']);
+// Public Morning Brief sign-up. The route checks the origin and only stores brief-only subscriptions.
+const publicWritePaths = new Set(['/morning-brief/subscribe']);
 // Called by trusted scripts; the route checks its own Bearer token.
 const tokenPaths = new Set(['/api/internal/notifications']);
 const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -56,6 +58,7 @@ export async function guardRequest(request: Request, env: AccessEnv, dependencie
   const { hostname, pathname } = new URL(request.url);
   const reading = request.method === 'GET' || request.method === 'HEAD';
   if (reading && (publicPaths.has(pathname) || pathname.startsWith('/_next/static/'))) return null;
+  if (request.method === 'POST' && publicWritePaths.has(pathname)) return null;
   if (tokenPaths.has(pathname)) return null;
   if (env.ACCESS_LOCAL_BYPASS === 'true' && localHosts.has(hostname)) return null;
 

@@ -18,5 +18,5 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
     date: found.date, title: found.title, speechText: found.speechText,
     sources: found.items.map(item => ({ headline: item.headline, urls: item.sourceUrls ?? [] })),
   } : null;
-  return <PublicBrief brief={brief} dates={briefs.map(item => item.date)} />;
+  return <PublicBrief brief={brief} dates={briefs.map(item => item.date)} vapidPublicKey={env.VAPID_PUBLIC_KEY || null} />;
 }

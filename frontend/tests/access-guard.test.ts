@@ -68,3 +68,9 @@ test('local bypass needs both the variable and a loopback hostname', async () =>
   assert.equal(await status(request('/console', {}, 'http://localhost:8787'), {}), 503);
   assert.equal(await status(request('/console'), bypass), 503);
 });
+
+test('the public Morning Brief sign-up accepts POST without a token, and nothing else', async () => {
+  assert.equal(await status(new Request('https://weave.example/morning-brief/subscribe', { method: 'POST' })), 200);
+  for (const method of ['GET', 'PUT', 'DELETE']) assert.equal(await status(new Request('https://weave.example/morning-brief/subscribe', { method })), 403, method);
+  assert.equal(await status(new Request('https://weave.example/api/push/subscribe', { method: 'POST' })), 403);
+});
