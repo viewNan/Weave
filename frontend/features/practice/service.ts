@@ -17,11 +17,16 @@ export class PracticeService {
   clock: () => Date;
   constructor(db: PracticeDatabase, clock = () => new Date()) { this.db = db; this.clock = clock; }
   private sql(query: string, ...values: unknown[]) { return this.db.prepare(query).bind(...values); }
-  async dashboard(requested?: string): Promise<Dashboard> {
+  async dashboard(requested?: string | string[]): Promise<Dashboard> {
     const sets = (await this.sql('SELECT * FROM practice_sets ORDER BY created_at,id').all<PracticeSet>()).results;
-    const setId = requested || sets[0]?.id || '', day = studyDay(this.clock());
-    if (setId && !sets.some(set => set.id === setId)) throw new PracticeError('找不到练习集。', 404);
-    const groups = (await this.sql('SELECT * FROM practice_groups WHERE set_id=? ORDER BY sort_order,id', setId).all<PracticeGroup>()).results;
+    const wanted = [...new Set((Array.isArray(requested) ? requested : [requested]).filter((id): id is string => !!id))];
+    if (wanted.some(id => !sets.some(set => set.id === id))) throw new PracticeError('找不到练习集。', 404);
+    // Selected sets keep the bank's own set order, whatever order they were requested in.
+    const setIds = wanted.length ? sets.filter(set => wanted.includes(set.id)).map(set => set.id) : sets.slice(0, 1).map(set => set.id);
+    const setId = setIds[0] ?? '', day = studyDay(this.clock()), selection = JSON.stringify(setIds);
+    const setRank = new Map(setIds.map((id, index) => [id, index]));
+    const groups = (await this.sql('SELECT * FROM practice_groups WHERE set_id IN (SELECT value FROM json_each(?)) ORDER BY sort_order,id', selection).all<PracticeGroup>()).results
+      .sort((a, b) => (setRank.get(a.set_id) ?? 0) - (setRank.get(b.set_id) ?? 0));
     const items = (await this.sql(`SELECT i.*,n.number question_number,
       COALESCE(c.total_count,0) total_count,COALESCE(c.fluent_count,0) fluent_count,
       COALESCE(c.shaky_count,0) shaky_count,COALESCE(c.unknown_count,0) unknown_count,
@@ -37,33 +42,34 @@ export class PracticeService {
         SUM(CASE WHEN rating='shaky' THEN 1 ELSE 0 END) shaky_count,
         SUM(CASE WHEN rating='unknown' THEN 1 ELSE 0 END) unknown_count
         FROM practice_attempts WHERE deleted=0 GROUP BY item_id) c ON c.item_id=i.id
-      WHERE g.set_id=? ORDER BY i.sort_order,i.id`, day, day, day, setId).all<PracticeItem>()).results;
-    return { sets, setId, groups, items, day };
+      WHERE g.set_id IN (SELECT value FROM json_each(?)) ORDER BY i.sort_order,i.id`, day, day, day, selection).all<PracticeItem>()).results;
+    return { sets, setId, setIds, groups, items, day };
   }
   async history(itemId: string) {
     await this.item(itemId);
     return (await this.sql('SELECT * FROM practice_attempts WHERE item_id=? ORDER BY sequence DESC', itemId).all<Attempt>()).results;
   }
-  async exportSnapshot(setId?: string): Promise<PracticeExportSnapshot> {
-    const scope = setId ?? null;
+  async exportSnapshot(setIds?: string | string[]): Promise<PracticeExportSnapshot> {
+    const selected = setIds === undefined ? null : Array.isArray(setIds) ? setIds : [setIds];
+    const scope = selected ? JSON.stringify(selected) : null;
     // One read statement gives content and attempts from the same database snapshot.
     const row = await this.sql(`SELECT
       (SELECT json_group_array(json_object('id',id,'name',name,'created_at',created_at))
-        FROM (SELECT * FROM practice_sets WHERE (? IS NULL OR id=?) ORDER BY created_at,id)) sets_json,
+        FROM (SELECT * FROM practice_sets WHERE (? IS NULL OR id IN (SELECT value FROM json_each(?))) ORDER BY created_at,id)) sets_json,
       (SELECT json_group_array(json_object('id',id,'set_id',set_id,'name',name,'name_key',name_key,'sort_order',sort_order,'archived',archived))
-        FROM (SELECT * FROM practice_groups WHERE (? IS NULL OR set_id=?) ORDER BY set_id,sort_order,id)) groups_json,
+        FROM (SELECT * FROM practice_groups WHERE (? IS NULL OR set_id IN (SELECT value FROM json_each(?))) ORDER BY set_id,sort_order,id)) groups_json,
       (SELECT json_group_array(json_object('id',id,'question_number',question_number,'group_id',group_id,'prompt',prompt,'prompt_key',prompt_key,'outline',outline,'sort_order',sort_order,'starred',starred,'archived',archived,'revision',revision))
         FROM (SELECT i.*,n.number question_number FROM practice_items i JOIN practice_question_numbers n ON n.item_id=i.id
-          JOIN practice_groups g ON g.id=i.group_id WHERE (? IS NULL OR g.set_id=?) ORDER BY n.number)) items_json,
+          JOIN practice_groups g ON g.id=i.group_id WHERE (? IS NULL OR g.set_id IN (SELECT value FROM json_each(?))) ORDER BY n.number)) items_json,
       (SELECT json_group_array(json_object('id',id,'sequence',sequence,'item_id',item_id,'rating',rating,'note',note,'study_day',study_day,'created_at',created_at,'deleted',deleted))
         FROM (SELECT a.* FROM practice_attempts a JOIN practice_items i ON i.id=a.item_id
-          JOIN practice_groups g ON g.id=i.group_id WHERE (? IS NULL OR g.set_id=?) ORDER BY a.sequence)) attempts_json,
+          JOIN practice_groups g ON g.id=i.group_id WHERE (? IS NULL OR g.set_id IN (SELECT value FROM json_each(?))) ORDER BY a.sequence)) attempts_json,
       COALESCE((SELECT seq FROM sqlite_sequence WHERE name='practice_question_numbers'),0) numbering_last_allocated`,
       scope, scope, scope, scope, scope, scope, scope, scope).first<{ sets_json: string; groups_json: string; items_json: string; attempts_json: string; numbering_last_allocated: number }>();
     if (!row) throw new PracticeError('数据服务暂不可用，请稍后重试。', 503);
     const sets = JSON.parse(row.sets_json);
-    if (setId && !sets.length) throw new PracticeError('找不到练习集。', 404);
-    return { schema_version: 1, exported_at: this.clock().toISOString(), scope: setId ? 'current' : 'all', timezone: 'Asia/Tokyo', study_day_boundary: '04:00',
+    if (selected && sets.length !== new Set(selected).size) throw new PracticeError('找不到练习集。', 404);
+    return { schema_version: 1, exported_at: this.clock().toISOString(), scope: selected ? 'current' : 'all', timezone: 'Asia/Tokyo', study_day_boundary: '04:00',
       numbering_last_allocated: row.numbering_last_allocated, sets, groups: JSON.parse(row.groups_json), items: JSON.parse(row.items_json), attempts: JSON.parse(row.attempts_json) };
   }
   private async item(id: string) {

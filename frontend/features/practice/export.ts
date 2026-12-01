@@ -22,7 +22,7 @@ export function exportMarkdown(snapshot: PracticeExportSnapshot): string {
     if (!attempts.has(attempt.item_id)) attempts.set(attempt.item_id, []);
     attempts.get(attempt.item_id)!.push(attempt);
   }
-  const lines = ['# Weave 练习题库完整导出', '', `导出时间（UTC）：${snapshot.exported_at}`, `范围：${snapshot.scope === 'all' ? '全部题库' : '当前题库'}；学习日：${day}；时区：Asia/Tokyo；凌晨 04:00 分界。`,
+  const lines = ['# Weave 练习题库完整导出', '', `导出时间（UTC）：${snapshot.exported_at}`, `范围：${snapshot.scope === 'all' ? '全部题库' : '所选题库'}；学习日：${day}；时区：Asia/Tokyo；凌晨 04:00 分界。`,
     `共 ${snapshot.sets.length} 个题库、${snapshot.groups.length} 个分类、${snapshot.items.length} 道题、${snapshot.attempts.length} 条记录（包含已归档题目和已删除记录）。`, '',
     '## 给 AI 的说明', '', '请用固定题目编号（如 Q0001）对应每道题，回复时保留编号。编号与显示顺序无关，不要根据排序重新编号。题目 UUID 同时保留，便于机器精确匹配。',
     `流畅进度规则：有效流畅记录每次 +${FLUENT_POINTS}，卡顿/不会/未评级 +0，最高 ${PASS_SCORE}，无每日上限。只统计 deleted=0 的有效记录。统计与积分是导出时按历史重算的结果，不是额外练习记录。`,

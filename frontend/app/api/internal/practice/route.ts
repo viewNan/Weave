@@ -18,15 +18,23 @@ function failure(error: unknown) {
   console.error('Practice request failed.', error instanceof Error ? error.name : 'UnknownError');
   return Response.json({ error: '数据服务暂不可用，请确认练习清单迁移已应用。' }, { status: 503, headers });
 }
+/** Selected sets come from `setIds` (comma separated) or the older single `setId`. */
+function selection(url: URL, required = false) {
+  const raw = url.searchParams.get('setIds') ?? url.searchParams.get('setId') ?? '';
+  const ids = raw.split(',').filter(Boolean);
+  if (ids.length > 50) throw new PracticeError('选择的练习集过多。');
+  if (required && !ids.length) throw new PracticeError('请选择练习集。');
+  return ids.map(identifier);
+}
 export async function GET(request: Request) {
   try {
     const url = new URL(request.url), current = await service(), itemId = url.searchParams.get('itemId');
     const exportScope = url.searchParams.get('export');
     if (exportScope !== null) {
       if (exportScope !== 'current' && exportScope !== 'all') throw new PracticeError('导出范围无效。');
-      return Response.json(await current.exportSnapshot(exportScope === 'current' ? identifier(url.searchParams.get('setId')) : undefined), { headers });
+      return Response.json(await current.exportSnapshot(exportScope === 'current' ? selection(url, true) : undefined), { headers });
     }
-    return Response.json(itemId ? { attempts: await current.history(itemId) } : await current.dashboard(url.searchParams.get('setId') || undefined), { headers });
+    return Response.json(itemId ? { attempts: await current.history(itemId) } : await current.dashboard(selection(url)), { headers });
   } catch (error) { return failure(error); }
 }
 export async function POST(request: Request) {

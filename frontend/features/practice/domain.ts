@@ -12,9 +12,21 @@ export type PracticeItem = {
   latest_id: string | null; latest_rating: Rating | null; last_rated_at: string | null;
   total_count: number; fluent_count: number; shaky_count: number; unknown_count: number;
 };
-export type Dashboard = { sets: PracticeSet[]; setId: string; groups: PracticeGroup[]; items: PracticeItem[]; day: string };
+/** `setId` is the first selected set (target for import and management); `setIds` is the whole selection. */
+export type Dashboard = { sets: PracticeSet[]; setId: string; setIds: string[]; groups: PracticeGroup[]; items: PracticeItem[]; day: string };
 export type Undo = { itemId: string; attemptId: string; revision: number; rating?: Rating | null; deleted?: number; note?: string };
-export type PracticeRound = { setId: string; day: string; order: string[]; completed: string[] };
+export type RoundScope = 'all' | 'starred';
+export type PracticeRound = { setId: string; day: string; order: string[]; completed: string[]; scope?: RoundScope; shuffle?: boolean };
+
+/** Items a round may contain: the quick round only uses starred questions. */
+export function roundScopeItems<T extends Pick<PracticeItem, 'starred'>>(items: T[], scope: RoundScope = 'all') {
+  return scope === 'starred' ? items.filter(item => !!item.starred) : items;
+}
+
+/** Full passes completed today over a question list: the lowest per-question attempt count. */
+export function completedPasses(items: Pick<PracticeItem, 'today_count'>[]) {
+  return items.length ? Math.min(...items.map(item => item.today_count)) : 0;
+}
 
 export function questionCode(item: Pick<PracticeItem, 'question_number'>) { return `Q${String(item.question_number).padStart(4, '0')}`; }
 
@@ -28,26 +40,31 @@ export function practicePriority(rating: Rating | null) {
   return rating === 'unknown' ? 0 : rating === 'shaky' ? 1 : rating === null ? 2 : 3;
 }
 
-export function startPracticeRound(items: PracticeItem[], setId: string, day: string, random = Math.random): PracticeRound {
-  const shuffled = [...items];
+/** Starts a round. With shuffle off, the round keeps the given bank order (categories, then questions). */
+export function startPracticeRound(items: PracticeItem[], setId: string, day: string, random = Math.random, scope: RoundScope = 'all', shuffle = true): PracticeRound {
+  const scoped = roundScopeItems(items, scope);
+  if (!shuffle) return { setId, day, order: scoped.map(item => item.id), completed: [], scope, shuffle };
+  const shuffled = [...scoped];
   for (let index = shuffled.length - 1; index > 0; index--) {
     const other = Math.floor(random() * (index + 1));
     [shuffled[index], shuffled[other]] = [shuffled[other], shuffled[index]];
   }
   // Stable sorting keeps the shuffled order inside each priority tier.
   shuffled.sort((a, b) => practicePriority(a.current_rating) - practicePriority(b.current_rating));
-  return { setId, day, order: shuffled.map(item => item.id), completed: [] };
+  return { setId, day, order: shuffled.map(item => item.id), completed: [], scope, shuffle };
 }
 
 export function refreshPracticeRound(round: PracticeRound | null, items: PracticeItem[], setId: string, day: string): PracticeRound {
-  if (!round || round.setId !== setId || round.day !== day) return startPracticeRound(items, setId, day);
-  const ids = new Set(items.map(item => item.id)), known = new Set(round.order);
-  return { ...round, order: [...round.order.filter(id => ids.has(id)), ...items.filter(item => !known.has(item.id)).map(item => item.id)],
+  if (!round || round.setId !== setId || round.day !== day) return startPracticeRound(items, setId, day, Math.random, round?.scope, round?.shuffle ?? true);
+  const eligible = roundScopeItems(items, round.scope);
+  const ids = new Set(eligible.map(item => item.id)), known = new Set(round.order);
+  return { ...round, order: [...round.order.filter(id => ids.has(id)), ...eligible.filter(item => !known.has(item.id)).map(item => item.id)],
     completed: round.completed.filter(id => ids.has(id)) };
 }
 
 export function orderedPracticeItems(items: PracticeItem[], round: PracticeRound | null) {
   if (!round) return items;
+  items = roundScopeItems(items, round.scope);
   const rank = new Map(round.order.map((id, index) => [id, index])), completed = new Set(round.completed);
   return [...items].sort((a, b) => Number(completed.has(a.id)) - Number(completed.has(b.id)) ||
     (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test from 'node:test';
-import { fluentProgress, normalized, orderedPracticeItems, PracticeError, practicePriority, questionCode, refreshPracticeRound, startPracticeRound, statistics, studyDay, nextStudyDayDelay, type PracticeItem, type Rating } from '../features/practice/domain.ts';
+import { completedPasses, fluentProgress, normalized, orderedPracticeItems, PracticeError, practicePriority, questionCode, refreshPracticeRound, startPracticeRound, statistics, studyDay, nextStudyDayDelay, type PracticeItem, type Rating } from '../features/practice/domain.ts';
 import { parseImport } from '../features/practice/import-format.ts';
 import { exportMarkdown } from '../features/practice/export.ts';
 import { PracticeService, type PracticeDatabase, type Statement } from '../features/practice/service.ts';
@@ -351,4 +351,61 @@ test('export scopes are isolated, empty exports work, and Markdown fences preser
   const empty = String((await service.saveSet({ name: 'Empty' })).id);
   assert.equal((await service.exportSnapshot(empty)).items.length, 0);
   assert.ok(exportMarkdown(await service.exportSnapshot(empty)).includes('0 道题'));
+});
+
+test('quick round only uses starred questions and keeps that scope', () => {
+  const make = (id: string, starred: number, today_count = 0) => ({ id, starred, today_count, current_rating: null }) as unknown as PracticeItem;
+  const bank = [make('a', 1), make('b', 0), make('c', 1)];
+  const round = startPracticeRound(bank, 'set', '2026-11-30', () => 0, 'starred');
+  assert.deepEqual([...round.order].sort(), ['a', 'c']);
+  assert.deepEqual(orderedPracticeItems(bank, round).map(item => item.id).sort(), ['a', 'c']);
+  const added = refreshPracticeRound(round, [...bank, make('d', 1), make('e', 0)], 'set', '2026-11-30');
+  assert.deepEqual(added.order.slice(-1), ['d']);
+  assert.equal(added.scope, 'starred');
+  assert.equal(refreshPracticeRound(round, bank, 'set', '2026-12-01').scope, 'starred');
+  assert.equal(startPracticeRound(bank, 'set', '2026-11-30').order.length, 3);
+});
+
+test('completed passes is the lowest attempt count today', () => {
+  const make = (today_count: number) => ({ today_count }) as PracticeItem;
+  assert.equal(completedPasses([]), 0);
+  assert.equal(completedPasses([make(2), make(1), make(3)]), 1);
+  assert.equal(completedPasses([make(2), make(0)]), 0);
+});
+
+test('rounds keep bank order when shuffle is off', () => {
+  const make = (id: string, starred: number, current_rating: Rating | null) => ({ id, starred, current_rating, today_count: 0 }) as unknown as PracticeItem;
+  const bank = [make('a', 1, 'fluent'), make('b', 0, 'unknown'), make('c', 1, null), make('d', 1, 'unknown')];
+  const all = startPracticeRound(bank, 'set', '2026-11-30', () => 0, 'all', false);
+  assert.deepEqual(all.order, ['a', 'b', 'c', 'd']);
+  assert.equal(all.shuffle, false);
+  assert.deepEqual(startPracticeRound(bank, 'set', '2026-11-30', () => 0, 'starred', false).order, ['a', 'c', 'd']);
+  const nextDay = refreshPracticeRound(all, bank, 'set', '2026-12-01');
+  assert.deepEqual(nextDay.order, ['a', 'b', 'c', 'd']);
+  assert.equal(nextDay.shuffle, false);
+});
+
+test('dashboard and export can combine several selected practice sets', async t => {
+  const db = new TestDatabase(); t.after(() => db.raw.close());
+  const service = new PracticeService(db, () => new Date('2026-11-30T12:00:00+09:00'));
+  const { id: first } = await service.saveSet({ name: 'General' });
+  const { id: second } = await service.saveSet({ name: 'Company' });
+  await service.importContent(String(first), '# A\nQ: one\n# B\nQ: two', false);
+  await service.importContent(String(second), '# C\nQ: three', false);
+  const both = await service.dashboard([String(second), String(first)]);
+  // Selection follows the bank's own set order, not the request order.
+  const order = both.sets.map(set => set.id);
+  assert.deepEqual(both.setIds, order);
+  assert.equal(both.setId, order[0]);
+  assert.deepEqual(both.groups.map(group => group.name), order[0] === first ? ['A', 'B', 'C'] : ['C', 'A', 'B']);
+  assert.equal(both.items.length, 3);
+  const single = await service.dashboard(String(second));
+  assert.deepEqual(single.setIds, [second]);
+  assert.deepEqual(single.items.map(item => item.prompt), ['three']);
+  assert.deepEqual((await service.dashboard()).setIds, [order[0]]);
+  await assert.rejects(service.dashboard([String(first), 'missing']), PracticeError);
+  const exported = await service.exportSnapshot([String(first), String(second)]);
+  assert.equal(exported.sets.length, 2);
+  assert.equal(exported.items.length, 3);
+  assert.equal((await service.exportSnapshot(String(second))).items.length, 1);
 });
