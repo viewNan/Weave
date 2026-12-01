@@ -92,6 +92,16 @@ in the editor are not archived.
 
 ## Practice semantics
 
+### 自定义练习 / Custom practice
+
+「开始练习」旁的「自定义」可粘贴 AI 返回的题号清单，每行一题；支持列表标记、代码围栏、
+编号后的说明文字，以及不区分大小写的展示编号或固定 Q 编号。实时预览识别结果和未识别行，
+有未识别行时仍可开始已匹配的题目。重复题目只保留一次，同名展示编号采用题库顺序中的第一题。
+候选范围是所选练习集的全部有效题目，含深挖题，不受分类、状态、搜索或深挖开关影响。
+弹窗里的复制图标一键复制当前语言的完整出题 Prompt（默认 10 题、只回复题号）与可用题目清单；用户自行交给 AI。
+粘贴内容保存在本机 `practice-custom`。自定义会话及弱项重练均保持粘贴顺序，隐藏随机开关，
+不改变已保存的随机偏好；评级沿用现有 FocusMode 记录流程，无需迁移或接口改动。
+
 - Study day: **Asia/Tokyo, 04:00** to the next 04:00. Server time is authoritative.
   Midnight does not reset the day. Old-page requests after 04:00 are rejected and
   refreshed, rather than editing the previous day's latest record.

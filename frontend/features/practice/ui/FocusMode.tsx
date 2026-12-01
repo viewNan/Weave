@@ -16,8 +16,8 @@ import { ratingColors, ratingIcons, StarButton } from './PracticeViews';
 type Visit = { id: string; day: string; rating?: Rating; note: string };
 type Session = { round: number; queue: string[]; index: number; visits: Record<string, Visit> };
 
-export default function FocusMode({ initialQueue, items, groups, day, shuffle, busy, error, onShuffle, onSave, onStar, onEditSave, strategy, onStrategy, onExit }: {
-  initialQueue: string[]; items: PracticeItem[]; groups: PracticeGroup[]; day: string; shuffle: boolean; busy: boolean; error: string;
+export default function FocusMode({ initialQueue, items, groups, day, custom = false, shuffle, busy, error, onShuffle, onSave, onStar, onEditSave, strategy, onStrategy, onExit }: {
+  initialQueue: string[]; items: PracticeItem[]; groups: PracticeGroup[]; day: string; custom?: boolean; shuffle: boolean; busy: boolean; error: string;
   onShuffle: (value: boolean) => void; onSave: (body: Record<string, unknown>) => Promise<unknown>;
   onStar: (item: PracticeItem) => void; onEditSave: SaveItem; strategy: boolean; onStrategy: (open: boolean) => void; onExit: () => void;
 }) {
@@ -57,7 +57,7 @@ export default function FocusMode({ initialQueue, items, groups, day, shuffle, b
   }
   function restart(ids: string[]) {
     const bank = items.filter(value => ids.includes(value.id));
-    setFlash(null); setSession(current => ({ round: current.round + 1, queue: practiceQueue(bank, shuffle), index: 0, visits: {} }));
+    setFlash(null); setSession(current => ({ round: current.round + 1, queue: custom ? ids.filter(id => byId.has(id)) : practiceQueue(bank, shuffle), index: 0, visits: {} }));
   }
   function toggleShuffle() {
     onShuffle(!shuffle);
@@ -73,7 +73,7 @@ export default function FocusMode({ initialQueue, items, groups, day, shuffle, b
       <Button variant="ghost" className="h-11 px-2" onClick={exit}><ArrowLeft size={16}/>{t('退出')}</Button>
       <p className="truncate text-center text-sm font-medium">{item ? <>{groupName} <span className="tabular-nums text-muted-foreground">({session.index + 1} / {queue.length})</span></> : t('本轮结算')}</p>
       <div className="flex items-center gap-1">
-        <label className="flex h-11 cursor-pointer items-center gap-2 text-xs"><span>{t(shuffle ? '随机' : '顺序')}</span><Switch checked={shuffle} aria-label={t('随机顺序')} disabled={busy || editing || !item} onClick={toggleShuffle}/></label>
+        {!custom && <label className="flex h-11 cursor-pointer items-center gap-2 text-xs"><span>{t(shuffle ? '随机' : '顺序')}</span><Switch checked={shuffle} aria-label={t('随机顺序')} disabled={busy || editing || !item} onClick={toggleShuffle}/></label>}
       </div>
     </header>
     <div className="mx-auto w-full max-w-[680px] space-y-4 px-4 pt-6 pb-24 sm:pt-10">

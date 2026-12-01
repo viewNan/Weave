@@ -1,6 +1,13 @@
 export type Language = 'en' | 'zh-CN';
 
 export const messages: Readonly<Record<string, string>> = {
+  "自定义": "Custom",
+  "自定义练习": "Custom practice",
+  "粘贴题目编号，每行一个": "Paste question codes, one per line",
+  "识别到 {0} 道题": "Matched {0} questions",
+  "未识别的行：": "Unmatched lines:",
+  "复制出题 Prompt": "Copy question prompt",
+  "你现在帮我出刷题清单。请从下面的可用题目里挑 10 道（如果我另外说了题数或方向，按我说的来），按建议的练习顺序排列。\n只回复题号：放在一个代码块里，每行一个题号，不要题目文字、序号或任何说明，也不要编造清单里没有的题号。\n\n可用题目（题号 题目）：": "Build a practice list for me. Pick 10 of the available questions below (follow my number or focus if I give one), in the order I should practise them.\nReply with question codes only: one code block, one code per line, no question text, numbering or explanations, and no codes that are not in the list.\n\nAvailable questions (code question):",
   "深挖": "Deep dive",
   "去掉字母前缀后有多个同名分类，请使用完整分类名。": "Several categories share this name without a letter prefix. Use the full category name.",
   "列表编号支持 A01、S1-01 和深挖 SA01、sf3、SA01-2；深挖按第二个字母归类（SA 属于 A），S1-01 仍属于 S。未声明字母时优先匹配目标集的 A. 等前缀分类，否则按已有常规或深挖编号寻找唯一未归档分类；无法唯一确定会报行号错误。分类先精确匹配，否则去掉两侧开头的 X. 前缀后唯一同名则复用；有歧义请使用完整分类名。忽略表头：对应主干大类、深挖新编号。": "Plain-list codes accept A01, S1-01 and deep dives SA01, sf3, SA01-2. Deep dives use the second letter (SA belongs to A); S1-01 still belongs to S. Undeclared letters first match a category prefixed A. etc. in the target set, otherwise the unique non-archived category holding regular or deep-dive codes for that letter; unresolved or ambiguous letters produce line errors. Categories match exactly first, then reuse a unique name after removing a leading X. prefix from either side; use full names to resolve ambiguity. Headers 对应主干大类 and 深挖新编号 are ignored.",

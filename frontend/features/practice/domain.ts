@@ -27,6 +27,25 @@ export function questionCode(item: Pick<PracticeItem, 'question_number'>) { retu
 /** The label shown to people: the optional own code, otherwise the fixed question number. */
 export function displayCode(item: Pick<PracticeItem, 'code' | 'question_number'>) { return item.code || questionCode(item); }
 
+export function parseCodeList(source: string, items: PracticeItem[]) {
+  const codes = new Map<string, PracticeItem>(), numbers = new Map<string, PracticeItem>();
+  for (const item of items) {
+    if (item.code && !codes.has(item.code.toLowerCase())) codes.set(item.code.toLowerCase(), item);
+    const number = questionCode(item).toLowerCase();
+    if (!numbers.has(number)) numbers.set(number, item);
+  }
+  const matched: PracticeItem[] = [], unmatched: string[] = [], seen = new Set<string>();
+  const find = (code: string) => codes.get(code.toLowerCase()) ?? numbers.get(code.toLowerCase());
+  for (const line of source.split(/\r?\n/u)) {
+    const cleaned = line.trim().replace(/^(?:[-*•]\s+|\d+[.)、]\s*)/u, '').trim();
+    if (!cleaned || cleaned.startsWith('```')) continue;
+    const item = find(cleaned) ?? find(cleaned.split(/[\s:：,，]/u)[0]);
+    if (!item) unmatched.push(line.trim());
+    else if (!seen.has(item.id)) { seen.add(item.id); matched.push(item); }
+  }
+  return { matched, unmatched };
+}
+
 export function fluentProgress(item: Pick<PracticeItem, 'fluent_count' | 'current_rating'>) {
   const score = Math.min(PASS_SCORE, item.fluent_count * FLUENT_POINTS);
   return { score, filled: score / FLUENT_POINTS, remaining: Math.max(0, Math.ceil((PASS_SCORE - score) / FLUENT_POINTS)),

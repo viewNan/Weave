@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Download, History, Import, ListChecks, Ellipsis, Play, Plus, Settings2, Target } from 'lucide-react';
+import { ChevronDown, Copy, Download, History, Import, ListChecks, Ellipsis, Play, Plus, Settings2, Target } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
 import { Card, CardContent } from '../../../components/ui/card';
 import { Checkbox } from '../../../components/ui/checkbox';
@@ -12,7 +12,7 @@ import { Switch } from '../../../components/ui/switch';
 import { TabsList, TabsTrigger } from '../../../components/ui/tabs';
 import { Textarea } from '../../../components/ui/textarea';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { filterItems, isDeepDive, listItems, displayCode, ratingLabels, studyDay, type Rating, MAX_SCRIPT, nextStudyDayDelay, practiceQueue, type Attempt, type Dashboard, type ImportChange, type PracticeGroup, type PracticeItem, type StatusFilter } from '../domain';
+import { filterItems, isDeepDive, listItems, displayCode, parseCodeList, ratingLabels, studyDay, type Rating, MAX_SCRIPT, nextStudyDayDelay, practiceQueue, type Attempt, type Dashboard, type ImportChange, type PracticeGroup, type PracticeItem, type StatusFilter } from '../domain';
 import { exportMarkdown, type PracticeExportSnapshot } from '../export';
 import { importInstructions, parseImport, type ImportResult } from '../import-format';
 import DetailContent from './DetailContent';
@@ -25,7 +25,7 @@ import StrategyDrawer from './StrategyDrawer';
 
 type Preview = Pick<ImportResult, 'errors' | 'count'> & { added: number; updated: number; unchanged: number; changes: ImportChange[]; imported: boolean };
 type Editor = { id?: string; groupId: string; prompt: string; outline: string; code: string; question_type: string; script: string; reference_url: string; sortOrder: number; starred: boolean; archived: boolean; revision?: number };
-type Modal = 'import' | 'imports' | 'manage' | 'export' | 'goal';
+type Modal = 'import' | 'imports' | 'manage' | 'export' | 'goal' | 'custom';
 async function request<T>(url: string, body?: unknown): Promise<T> {
   const response = await fetch(url, { cache: 'no-store', ...(body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
   const data = await response.json();
@@ -39,7 +39,7 @@ export default function PracticeWorkspace() {
   const [data, setData] = useState<Dashboard | null>(null), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false), lock = useRef(false), selectedSets = useRef<string[]>([]), loadVersion = useRef(0);
   const [status, setStatus] = useState<StatusFilter>('all'), [search, setSearch] = useState(''), [categoryId, setCategoryId] = useState('');
-  const [session, setSession] = useState<{ key: number; queue: string[] } | null>(null), [strategy, setStrategy] = useState(false);
+  const [session, setSession] = useState<{ key: number; queue: string[]; custom: boolean } | null>(null), [strategy, setStrategy] = useState(false);
   const detailEditing = useFieldEditor(saveItem);
   const dataRef = useRef(data); dataRef.current = data;
   const visits = useRef(new Map<string, { id: string; day: string; until: number; detail: boolean }>());
@@ -55,6 +55,9 @@ export default function PracticeWorkspace() {
   const [setName, setSetName] = useState(''), [groupName, setGroupName] = useState(''), [goal, setGoal] = useState('');
   const [targetSetId, setTargetSetId] = useState('');
   const [shuffle, setShuffle] = useState(false);
+  const [customSource, setCustomSource] = useState('');
+  useEffect(() => { try { setCustomSource(localStorage.getItem('practice-custom') ?? ''); } catch {} }, []);
+  function changeCustomSource(value: string) { setCustomSource(value); try { localStorage.setItem('practice-custom', value); } catch {} }
   const [deep, setDeep] = useState(false);
   useEffect(() => { try { setDeep(localStorage.getItem('practice-deep') === '1'); } catch {} }, []);
   function changeDeep(value: boolean) { setDeep(value); try { localStorage.setItem('practice-deep', value ? '1' : '0'); } catch {} }
@@ -138,6 +141,8 @@ export default function PracticeWorkspace() {
     void load(next).catch(value => setError(value.message));
   }
   const contentItems = listItems(activeItems, activeGroups, true);
+  const customPreview = parseCodeList(customSource, contentItems);
+  const customInstructions = `${t('你现在帮我出刷题清单。请从下面的可用题目里挑 10 道（如果我另外说了题数或方向，按我说的来），按建议的练习顺序排列。\n只回复题号：放在一个代码块里，每行一个题号，不要题目文字、序号或任何说明，也不要编造清单里没有的题号。\n\n可用题目（题号 题目）：')}\n${contentItems.map(item => `${displayCode(item)} ${item.prompt.replace(/\s+/gu, ' ')}`).join('\n')}`;
   const listContent = deep ? contentItems : contentItems.filter(item => !isDeepDive(item.code));
   const listGroups = activeGroups.filter(group => listContent.some(item => item.group_id === group.id));
   const selectedCategory = listGroups.some(group => group.id === categoryId) ? categoryId : '';
@@ -182,9 +187,9 @@ export default function PracticeWorkspace() {
   async function bulk(changes: Record<string, boolean>) {
     if (await mutate({ action: 'bulk', items: picked.map(item => ({ id: item.id, revision: item.revision })), ...changes })) setSelected(new Set());
   }
-  function startSession(items: PracticeItem[]) {
+  function startSession(items: PracticeItem[], custom = false) {
     if (!items.length) return;
-    setError(''); setNotice(''); setDetailId(null); setSession({ key: Date.now(), queue: practiceQueue(items, shuffle) });
+    setError(''); setNotice(''); setDetailId(null); setModal(null); setSession({ key: Date.now(), queue: practiceQueue(items, custom ? false : shuffle), custom });
   }
   async function runImport(isPreview: boolean) {
     if (lock.current || !data) return;
@@ -236,7 +241,8 @@ export default function PracticeWorkspace() {
           <Input className="h-11 w-full min-w-0 sm:w-44" aria-label={t('搜索编号、题目或要点')} placeholder={t('搜索')} value={search} onChange={event => setSearch(event.target.value)}/>
           <select aria-label={t('筛选')} className={selectStyle} value={status} onChange={event => setStatus(event.target.value as StatusFilter)}><option value="all">{t('全部')}</option><option value="starred">{t('星标')}</option><option value="unfinished">{t('未满级')}</option></select>
           {activeItems.some(item => isDeepDive(item.code)) && <label className="flex h-11 cursor-pointer items-center gap-2 text-xs"><Switch checked={deep} aria-label={t('深挖')} onClick={() => changeDeep(!deep)}/><span>{t('深挖')}</span></label>}
-          <Button className="ml-auto h-11" disabled={busy || !visible.length} onClick={() => startSession(visible)}><Play size={15}/>{t('开始练习')}</Button>
+          <Button variant="outline" className="ml-auto h-11" disabled={busy || !contentItems.length} onClick={() => openModal('custom')}>{t('自定义')}</Button>
+          <Button className="h-11" disabled={busy || !visible.length} onClick={() => startSession(visible)}><Play size={15}/>{t('开始练习')}</Button>
         </div>
       </div>
       {selected && <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 p-2 text-sm"><span className="px-2">{t('已选 {0} 题', picked.length)}</span><Button variant="ghost" onClick={() => setSelected(new Set(picked.length === visible.length ? [] : visible.map(item => item.id)))}>{t(picked.length === visible.length && picked.length ? '取消全选' : '全选')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => void bulk({ starred: true })}>{t('加星标')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => void bulk({ starred: false })}>{t('取消星标')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => { if (window.confirm(t('归档所选题目？练习历史会保留。'))) void bulk({ archived: true }); }}>{t('归档')}</Button><Button className="ml-auto" onClick={() => setSelected(null)}>{t('完成')}</Button></div>}
@@ -251,9 +257,17 @@ export default function PracticeWorkspace() {
 
     {/* Overlays share one wrapper so the page spacing rules never move them. */}
     <div>
-    {session && data && <FocusMode key={session.key} initialQueue={session.queue} items={contentItems} groups={activeGroups} day={data.day} shuffle={shuffle} busy={busy} error={error}
+    {session && data && <FocusMode key={session.key} initialQueue={session.queue} items={contentItems} groups={activeGroups} day={data.day} custom={session.custom} shuffle={shuffle} busy={busy} error={error}
       onShuffle={changeShuffle} onSave={body => mutate(body, { quiet: true })} onStar={star} onEditSave={saveItem} strategy={strategy} onStrategy={setStrategy} onExit={() => { setSession(null); setError(''); }}/>}
     {!session && <StrategyDrawer open={strategy} onOpenChange={setStrategy}/>}
+
+    {modal === 'custom' && dialog(t('自定义练习'), () => setModal(null), <>
+      <div className="space-y-2 text-sm"><div className="flex items-center justify-between gap-2"><label htmlFor="practice-custom-source">{t('粘贴题目编号，每行一个')}</label><Button variant="ghost" size="icon" className="h-11 w-11" disabled={!contentItems.length} aria-label={t('复制出题 Prompt')} title={t('复制出题 Prompt')} onClick={() => { void navigator.clipboard.writeText(customInstructions).then(() => setNotice('已复制。')).catch(() => setError('复制失败，请手动选择文本。')); }}><Copy size={16}/></Button></div><Textarea id="practice-custom-source" className="min-h-40 font-mono text-sm" value={customSource} onChange={event => changeCustomSource(event.target.value)} placeholder={'E01\nSA01\nQ0012'}/></div>
+      <p role="status" className="text-sm">{t('识别到 {0} 道题', customPreview.matched.length)}</p>
+      {customPreview.matched.length > 0 && <ol className="max-h-56 list-decimal space-y-1 overflow-y-auto pl-6 text-sm">{customPreview.matched.map(item => <li key={item.id} className="break-words"><span className="font-mono text-muted-foreground">{displayCode(item)}</span> {item.prompt}</li>)}</ol>}
+      {customPreview.unmatched.length > 0 && <div role="alert" className="text-sm text-destructive"><p>{t('未识别的行：')}</p><ul className="max-h-32 space-y-1 overflow-y-auto">{customPreview.unmatched.map((line, index) => <li key={index} className="break-words">{line}</li>)}</ul></div>}
+      <div className="flex flex-wrap justify-end gap-2"><Button disabled={busy || !customPreview.matched.length} onClick={() => startSession(customPreview.matched, true)}><Play size={15}/>{t('开始练习')}</Button></div>
+    </>)}
 
     {modal === 'export' && dialog(t('导出题库与练习数据'), () => setModal(null), <>
       <label className="block space-y-2 text-sm"><span>{t('导出范围')}</span><select className={`${selectStyle} w-full`} value={exportScope} onChange={event => setExportScope(event.target.value as 'current' | 'all')}><option value="current">{t('所选题库（含归档与全部历史）')}</option><option value="all">{t('全部题库（含归档与全部历史）')}</option></select></label>
