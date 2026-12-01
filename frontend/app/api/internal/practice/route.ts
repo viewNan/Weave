@@ -34,6 +34,9 @@ export async function GET(request: Request) {
       if (exportScope !== 'current' && exportScope !== 'all') throw new PracticeError('导出范围无效。');
       return Response.json(await current.exportSnapshot(exportScope === 'current' ? selection(url, true) : undefined), { headers });
     }
+    const importId = url.searchParams.get('importId');
+    if (importId !== null) return Response.json({ changes: await current.importChanges(identifier(importId)) }, { headers });
+    if (url.searchParams.has('imports')) return Response.json({ imports: await current.imports() }, { headers });
     return Response.json(itemId ? { attempts: await current.history(itemId) } : await current.dashboard(selection(url)), { headers });
   } catch (error) { return failure(error); }
 }

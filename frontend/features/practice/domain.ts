@@ -1,38 +1,35 @@
 export type Rating = 'fluent' | 'shaky' | 'unknown';
 export const ratings: Rating[] = ['fluent', 'shaky', 'unknown'];
 export const ratingLabels = { fluent: '流畅', shaky: '卡顿', unknown: '不会' };
-export const FLUENT_POINTS = 10;
+export const FLUENT_POINTS = 20;
 export const PASS_SCORE = 100;
+export const PASS_COUNT = PASS_SCORE / FLUENT_POINTS;
+export const DEFAULT_DAILY_GOAL = 5;
+export const MAX_SCRIPT = 100_000;
 export type PracticeSet = { id: string; name: string };
 export type PracticeGroup = { id: string; set_id: string; name: string; archived: number; sort_order: number };
 export type Attempt = { id: string; item_id: string; rating: Rating | null; note: string; study_day: string; created_at: string; deleted: number };
 export type PracticeItem = {
   id: string; question_number: number; group_id: string; prompt: string; outline: string; starred: number; archived: number;
+  question_type: string; code: string; script: string; reference_url: string;
   sort_order: number; revision: number; today_count: number; current_rating: Rating | null;
   latest_id: string | null; latest_rating: Rating | null; last_rated_at: string | null;
   total_count: number; fluent_count: number; shaky_count: number; unknown_count: number;
 };
 /** `setId` is the first selected set (target for import and management); `setIds` is the whole selection. */
-export type Dashboard = { sets: PracticeSet[]; setId: string; setIds: string[]; groups: PracticeGroup[]; items: PracticeItem[]; day: string };
+export type Dashboard = { sets: PracticeSet[]; setId: string; setIds: string[]; groups: PracticeGroup[]; items: PracticeItem[]; day: string; dailyGoal: number };
+export type ImportFields = { group: string; prompt: string; outline: string; question_type: string; code: string; script: string; reference_url: string };
+export type ImportChange = { kind: 'added' | 'updated'; item_id: string | null; question_number: number | null; before: Partial<ImportFields> | null; after: Partial<ImportFields> };
+export type ImportRecord = { id: string; set_id: string; set_name: string; created_at: string; added: number; updated: number; unchanged: number };
 export type Undo = { itemId: string; attemptId: string; revision: number; rating?: Rating | null; deleted?: number; note?: string };
-export type RoundScope = 'all' | 'starred';
-export type PracticeRound = { setId: string; day: string; order: string[]; completed: string[]; scope?: RoundScope; shuffle?: boolean };
-
-/** Items a round may contain: the quick round only uses starred questions. */
-export function roundScopeItems<T extends Pick<PracticeItem, 'starred'>>(items: T[], scope: RoundScope = 'all') {
-  return scope === 'starred' ? items.filter(item => !!item.starred) : items;
-}
-
-/** Full passes completed today over a question list: the lowest per-question attempt count. */
-export function completedPasses(items: Pick<PracticeItem, 'today_count'>[]) {
-  return items.length ? Math.min(...items.map(item => item.today_count)) : 0;
-}
 
 export function questionCode(item: Pick<PracticeItem, 'question_number'>) { return `Q${String(item.question_number).padStart(4, '0')}`; }
+/** The label shown to people: the optional own code, otherwise the fixed question number. */
+export function displayCode(item: Pick<PracticeItem, 'code' | 'question_number'>) { return item.code || questionCode(item); }
 
 export function fluentProgress(item: Pick<PracticeItem, 'fluent_count' | 'current_rating'>) {
   const score = Math.min(PASS_SCORE, item.fluent_count * FLUENT_POINTS);
-  return { score, remaining: Math.max(0, Math.ceil((PASS_SCORE - score) / FLUENT_POINTS)),
+  return { score, filled: score / FLUENT_POINTS, remaining: Math.max(0, Math.ceil((PASS_SCORE - score) / FLUENT_POINTS)),
     status: score < PASS_SCORE ? 'learning' : item.current_rating === 'fluent' ? 'passed' : 'review' } as const;
 }
 
@@ -40,34 +37,31 @@ export function practicePriority(rating: Rating | null) {
   return rating === 'unknown' ? 0 : rating === 'shaky' ? 1 : rating === null ? 2 : 3;
 }
 
-/** Starts a round. With shuffle off, the round keeps the given bank order (categories, then questions). */
-export function startPracticeRound(items: PracticeItem[], setId: string, day: string, random = Math.random, scope: RoundScope = 'all', shuffle = true): PracticeRound {
-  const scoped = roundScopeItems(items, scope);
-  if (!shuffle) return { setId, day, order: scoped.map(item => item.id), completed: [], scope, shuffle };
-  const shuffled = [...scoped];
+export type StatusFilter = 'all' | 'starred' | 'unfinished';
+export function filterItems(items: PracticeItem[], groupId: string, status: StatusFilter, search: string) {
+  const query = search.trim().toLocaleLowerCase();
+  return items.filter(item => (!groupId || item.group_id === groupId) &&
+    (status === 'all' || status === 'starred' && !!item.starred || status === 'unfinished' && item.fluent_count < PASS_COUNT) &&
+    (!query || `${item.code}\n${questionCode(item)}\n${item.prompt}\n${item.question_type}\n${item.outline}\n${item.script}`.toLocaleLowerCase().includes(query)));
+}
+
+/** Question order for a focus session. Shuffled sessions put the weakest ratings first, random within each tier. */
+export function practiceQueue(items: Pick<PracticeItem, 'id' | 'current_rating'>[], shuffle: boolean, random = Math.random) {
+  if (!shuffle) return items.map(item => item.id);
+  const shuffled = [...items];
   for (let index = shuffled.length - 1; index > 0; index--) {
     const other = Math.floor(random() * (index + 1));
     [shuffled[index], shuffled[other]] = [shuffled[other], shuffled[index]];
   }
   // Stable sorting keeps the shuffled order inside each priority tier.
   shuffled.sort((a, b) => practicePriority(a.current_rating) - practicePriority(b.current_rating));
-  return { setId, day, order: shuffled.map(item => item.id), completed: [], scope, shuffle };
+  return shuffled.map(item => item.id);
 }
 
-export function refreshPracticeRound(round: PracticeRound | null, items: PracticeItem[], setId: string, day: string): PracticeRound {
-  if (!round || round.setId !== setId || round.day !== day) return startPracticeRound(items, setId, day, Math.random, round?.scope, round?.shuffle ?? true);
-  const eligible = roundScopeItems(items, round.scope);
-  const ids = new Set(eligible.map(item => item.id)), known = new Set(round.order);
-  return { ...round, order: [...round.order.filter(id => ids.has(id)), ...eligible.filter(item => !known.has(item.id)).map(item => item.id)],
-    completed: round.completed.filter(id => ids.has(id)) };
-}
-
-export function orderedPracticeItems(items: PracticeItem[], round: PracticeRound | null) {
-  if (!round) return items;
-  items = roundScopeItems(items, round.scope);
-  const rank = new Map(round.order.map((id, index) => [id, index])), completed = new Set(round.completed);
-  return [...items].sort((a, b) => Number(completed.has(a.id)) - Number(completed.has(b.id)) ||
-    (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
+/** Switching order mid-session keeps visited questions and re-orders only those after the current one. `bank` is in bank order. */
+export function reorderQueue(queue: string[], index: number, bank: Pick<PracticeItem, 'id' | 'current_rating'>[], shuffle: boolean, random = Math.random) {
+  const rest = new Set(queue.slice(index + 1));
+  return [...queue.slice(0, index + 1), ...practiceQueue(bank.filter(item => rest.has(item.id)), shuffle, random)];
 }
 
 export class PracticeError extends Error {
@@ -91,15 +85,16 @@ export function rating(value: unknown): Rating | null {
   if (!ratings.includes(value as Rating)) throw new PracticeError('熟练度无效。');
   return value as Rating;
 }
+export function isWebUrl(value: string) {
+  try { return ['http:', 'https:'].includes(new URL(value).protocol); } catch { return false; }
+}
+/** Only web links are stored, so a saved reference can never run script when opened. */
+export function referenceUrl(value: unknown) {
+  const url = text(value ?? '', 2000, false);
+  if (url && !isWebUrl(url)) throw new PracticeError('参考链接需以 http:// 或 https:// 开头。');
+  return url;
+}
 export function revision(value: unknown) {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new PracticeError('版本无效，请刷新。');
   return value;
-}
-export function statistics(items: PracticeItem[]) {
-  return { total: items.length, practiced: items.filter(item => item.today_count > 0).length,
-    attempts: items.reduce((sum, item) => sum + item.today_count, 0),
-    fluent: items.filter(item => item.current_rating === 'fluent').length,
-    shaky: items.filter(item => item.current_rating === 'shaky').length,
-    unknown: items.filter(item => item.current_rating === 'unknown').length,
-    unrated: items.filter(item => item.current_rating === null).length };
 }

@@ -1,27 +1,30 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, ChevronDown, Circle, Download, Import, ListOrdered, Pencil, Plus, RotateCcw, Settings2, Shuffle, Star, Trash2, Triangle, X } from 'lucide-react';
+import { ChevronDown, Download, History, Import, ListChecks, Ellipsis, Play, Plus, Settings2, Target } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
 import { Card, CardContent } from '../../../components/ui/card';
 import { Checkbox } from '../../../components/ui/checkbox';
 import { Dialog } from '../../../components/ui/dialog';
+import { DropdownMenu, DropdownMenuItem } from '../../../components/ui/dropdown-menu';
 import { Input } from '../../../components/ui/input';
-import { Switch } from '../../../components/ui/switch';
+import { TabsList, TabsTrigger } from '../../../components/ui/tabs';
 import { Textarea } from '../../../components/ui/textarea';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { completedPasses, fluentProgress, type RoundScope, nextStudyDayDelay, orderedPracticeItems, questionCode, ratingLabels, ratings, refreshPracticeRound, startPracticeRound, statistics, type Attempt, type Dashboard, type PracticeGroup, type PracticeItem, type PracticeRound, type Rating, type Undo } from '../domain';
+import { filterItems, displayCode, ratingLabels, studyDay, type Rating, MAX_SCRIPT, nextStudyDayDelay, practiceQueue, type Attempt, type Dashboard, type ImportChange, type PracticeGroup, type PracticeItem, type StatusFilter } from '../domain';
 import { exportMarkdown, type PracticeExportSnapshot } from '../export';
 import { importInstructions, parseImport, type ImportResult } from '../import-format';
-import { PracticeBank, PracticeRoundView } from './PracticeViews';
+import DetailContent from './DetailContent';
+import FocusMode from './FocusMode';
+import { TypeInput, useFieldEditor } from './ItemFields';
+import { itemBody, itemUpdateBody, type ItemChanges } from '../item-edit';
+import { ChangeList, ImportHistory } from './ImportViews';
+import { PracticeList, selectStyle } from './PracticeViews';
+import StrategyDrawer from './StrategyDrawer';
 
-type Filter = 'all' | Rating | 'unrated' | 'unpracticed' | 'starred';
-type Preview = ImportResult & { added: number; skipped: number; changed: number; imported: boolean };
-type Editor = { id?: string; groupId: string; prompt: string; outline: string; sortOrder: number; starred: boolean; archived: boolean; revision?: number };
-type UndoState = Undo & { completedBefore: boolean };
-const selectStyle = 'h-11 min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
-const symbols = { fluent: Circle, shaky: Triangle, unknown: X };
-const color = { fluent: 'text-emerald-700', shaky: 'text-amber-700', unknown: 'text-red-600' };
+type Preview = Pick<ImportResult, 'errors' | 'count'> & { added: number; updated: number; unchanged: number; changes: ImportChange[]; imported: boolean };
+type Editor = { id?: string; groupId: string; prompt: string; outline: string; code: string; question_type: string; script: string; reference_url: string; sortOrder: number; starred: boolean; archived: boolean; revision?: number };
+type Modal = 'import' | 'imports' | 'manage' | 'export' | 'goal';
 async function request<T>(url: string, body?: unknown): Promise<T> {
   const response = await fetch(url, { cache: 'no-store', ...(body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
   const data = await response.json();
@@ -34,31 +37,32 @@ export default function PracticeWorkspace() {
   const { t, language } = useLanguage();
   const [data, setData] = useState<Dashboard | null>(null), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false), lock = useRef(false), selectedSets = useRef<string[]>([]), loadVersion = useRef(0);
-  const [filter, setFilter] = useState<Filter>('all'), [search, setSearch] = useState(''), [undo, setUndo] = useState<UndoState | null>(null);
-  const [round, setRound] = useState<PracticeRound | null>(null), [categoryId, setCategoryId] = useState('');
-  const [modal, setModal] = useState<'import' | 'manage' | 'export' | null>(null), [editor, setEditor] = useState<Editor | null>(null);
+  const [status, setStatus] = useState<StatusFilter>('all'), [search, setSearch] = useState(''), [categoryId, setCategoryId] = useState('');
+  const [session, setSession] = useState<{ key: number; queue: string[] } | null>(null), [strategy, setStrategy] = useState(false);
+  const detailEditing = useFieldEditor(saveItem);
+  const dataRef = useRef(data); dataRef.current = data;
+  const visits = useRef(new Map<string, { id: string; day: string; until: number; detail: boolean }>());
+  const [toast, setToast] = useState<{ itemId: string; id: string; rating: Rating } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
+  const [selected, setSelected] = useState<Set<string> | null>(null);
+  const [modal, setModal] = useState<Modal | null>(null), [editor, setEditor] = useState<Editor | null>(null);
   const [exportScope, setExportScope] = useState<'current' | 'all'>('current'), [exportText, setExportText] = useState(''), [exportLoading, setExportLoading] = useState(false);
   const [exportSummary, setExportSummary] = useState<{ sets: number; items: number; attempts: number } | null>(null);
-  const [historyId, setHistoryId] = useState<string | null>(null), [attempts, setAttempts] = useState<Attempt[] | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null), [attempts, setAttempts] = useState<Attempt[] | null>(null);
   const [source, setSource] = useState(''), [preview, setPreview] = useState<Preview | null>(null);
-  const [setName, setSetName] = useState(''), [groupName, setGroupName] = useState('');
-  const workspaceRef = useRef<HTMLElement>(null);
+  const [setName, setSetName] = useState(''), [groupName, setGroupName] = useState(''), [goal, setGoal] = useState('');
   const [targetSetId, setTargetSetId] = useState('');
   const [shuffle, setShuffle] = useState(false);
   useEffect(() => { try { setShuffle(localStorage.getItem('practice-shuffle') === '1'); } catch {} }, []);
-  function changeShuffle(value: boolean) {
-    setShuffle(value); try { localStorage.setItem('practice-shuffle', value ? '1' : '0'); } catch {}
-    if (round && data) { setRound(startPracticeRound(contentItems, data.setIds.join(','), data.day, Math.random, round.scope ?? 'all', value)); setNotice(''); }
-  }
+  function changeShuffle(value: boolean) { setShuffle(value); try { localStorage.setItem('practice-shuffle', value ? '1' : '0'); } catch {} }
   const load = useCallback(async (setIds = selectedSets.current) => {
     const version = ++loadVersion.current;
     const next = await request<Dashboard>(`${endpoint}${setIds.length ? `?setIds=${setIds.map(encodeURIComponent).join(',')}` : ''}`);
     if (version !== loadVersion.current) return;
-    selectedSets.current = next.setIds; setData(next);
+    selectedSets.current = next.setIds; dataRef.current = next; setData(next);
     try { localStorage.setItem('practice-sets', next.setIds.join(',')); } catch {}
     const key = next.setIds.join(',');
-    const bankOrder = next.groups.filter(group => !group.archived).flatMap(group => next.items.filter(item => !item.archived && item.group_id === group.id));
-    setRound(current => current && current.setId === key ? refreshPracticeRound(current, bankOrder, key, next.day) : null);
     const url = new URL(window.location.href);
     url.searchParams.delete('setId');
     if (key) url.searchParams.set('setIds', key); else url.searchParams.delete('setIds');
@@ -78,22 +82,17 @@ export default function PracticeWorkspace() {
     window.addEventListener('focus', refresh); document.addEventListener('visibilitychange', refresh);
     return () => { clearTimeout(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
   }, [data, load]);
-  useEffect(() => {
-    if (!undo) return;
-    const timer = setTimeout(() => setUndo(null), 8000);
-    return () => clearTimeout(timer);
-  }, [undo]);
   const loadHistory = useCallback(async (id: string) => {
     const result = await request<{ attempts: Attempt[] }>(`${endpoint}?itemId=${encodeURIComponent(id)}`);
     setAttempts(result.attempts);
   }, []);
   useEffect(() => {
     let active = true; setAttempts(null);
-    if (historyId) void request<{ attempts: Attempt[] }>(`${endpoint}?itemId=${encodeURIComponent(historyId)}`)
+    if (detailId) void request<{ attempts: Attempt[] }>(`${endpoint}?itemId=${encodeURIComponent(detailId)}`)
       .then(result => { if (active) setAttempts(result.attempts); })
       .catch(value => { if (active) setError(value.message); });
     return () => { active = false; };
-  }, [historyId]);
+  }, [detailId]);
   useEffect(() => {
     if (modal !== 'export') return;
     let active = true; setExportText(''); setExportSummary(null); setExportLoading(true); setError('');
@@ -104,121 +103,149 @@ export default function PracticeWorkspace() {
     return () => { active = false; };
   }, [modal, exportScope, data?.setIds.join(',')]);
 
-  async function mutate(body: Record<string, unknown>, options: { setIds?: string[]; close?: boolean; undoing?: boolean } = {}) {
+  async function mutate(body: Record<string, unknown>, options: { setIds?: string[]; close?: boolean; quiet?: boolean } = {}) {
     if (lock.current) return false;
     lock.current = true; setBusy(true); setError(''); setNotice('');
     try {
-      const result = await request<{ undo?: Undo; id?: string }>(endpoint, body);
-      setUndo(options.undoing || !result.undo ? null : { ...result.undo, completedBefore: !!round?.completed.includes(result.undo.itemId) });
+      const result = await request<{ id?: string }>(endpoint, body);
       const next = await load(options.setIds ?? (body.action === 'set' && !body.id && result.id ? [...selectedSets.current, result.id] : undefined));
-      if (options.undoing) setRound(current => {
-        if (!current) return current;
-        const completed = current.completed.filter(id => id !== body.itemId);
-        if (body.completedBefore === true && typeof body.itemId === 'string') completed.push(body.itemId);
-        return { ...current, completed };
-      });
-      if (historyId) await loadHistory(historyId);
+      if (detailId) await loadHistory(detailId);
       if (options.close) { setEditor(null); setModal(null); }
-      setNotice('已保存。'); return next ?? false;
+      if (!options.quiet) setNotice('已保存。');
+      return next ?? true;
     } catch (value) {
       setError(value instanceof Error ? value.message : '操作失败，请重试。');
       await load().catch(() => {});
-      if (historyId) await loadHistory(historyId).catch(() => {});
+      if (detailId) await loadHistory(detailId).catch(() => {});
       return false;
     } finally { lock.current = false; setBusy(false); }
   }
   const activeGroups = data?.groups.filter(group => !group.archived) ?? [];
   const activeItems = data?.items.filter(item => !item.archived && activeGroups.some(group => group.id === item.group_id)) ?? [];
-  const stats = statistics(activeItems);
-  const starredItems = activeItems.filter(item => !!item.starred);
+  const practiced = activeItems.filter(item => item.today_count > 0).length;
   // Import and management act on one set; default to the first selected one.
   const target = data?.sets.some(set => set.id === targetSetId) ? targetSetId : data?.setId ?? '';
   const targetPicker = data && data.sets.length > 1 && <label className="block space-y-2 text-sm"><span>{t('目标练习集')}</span><select className={`${selectStyle} w-full`} value={target} disabled={busy} onChange={event => { setTargetSetId(event.target.value); setPreview(null); }}>{data.sets.map(set => <option key={set.id} value={set.id}>{set.name}</option>)}</select></label>;
   function toggleSet(id: string) {
     if (!data) return;
-    const selected = data.setIds.includes(id) ? data.setIds.filter(value => value !== id) : [...data.setIds, id];
-    if (!selected.length) return;
-    setUndo(null); setFilter('all'); setSearch(''); setCategoryId('');
-    void load(selected).catch(value => setError(value.message));
+    const next = data.setIds.includes(id) ? data.setIds.filter(value => value !== id) : [...data.setIds, id];
+    if (!next.length) return;
+    setStatus('all'); setSearch(''); setCategoryId(''); setSelected(null);
+    void load(next).catch(value => setError(value.message));
   }
   const selectedCategory = activeGroups.some(group => group.id === categoryId) ? categoryId : '';
   const contentItems = activeGroups.flatMap(group => activeItems.filter(item => item.group_id === group.id));
-  const visible = orderedPracticeItems(contentItems, round).filter(item => (!selectedCategory || item.group_id === selectedCategory) && (!search || `${questionCode(item)}\n${item.prompt}\n${item.outline}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())) &&
-    (filter === 'all' || filter === 'starred' && !!item.starred || filter === 'unpracticed' && !item.today_count || filter === 'unrated' && !item.current_rating || item.current_rating === filter));
-  const historyItem = data?.items.find(item => item.id === historyId);
+  const visible = filterItems(contentItems, selectedCategory, status, search);
+  const picked = visible.filter(item => selected?.has(item.id));
+  const detailItem = data?.items.find(item => item.id === detailId);
   const parsed = useMemo(() => parseImport(source), [source]);
-  const dateTime = (value: string) => new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : 'zh-CN', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));
-  async function record(item: PracticeItem, mode: 'check' | 'rate' | 'again', rating?: Rating) {
-    const next = await mutate({ action: 'record', itemId: item.id, revision: item.revision, day: data?.day, id: crypto.randomUUID(), mode, rating });
-    if (next && mode === 'rate') {
-      setRound(current => current && !current.completed.includes(item.id) ? { ...current, completed: [...current.completed, item.id] } : current);
-      const updated = next.items.find(value => value.id === item.id);
-      if (updated) setNotice(t('已记录：流畅进度 {0} → {1}。', fluentProgress(item).score, fluentProgress(updated).score));
-      if (round) requestAnimationFrame(() => workspaceRef.current?.closest('main')?.scrollTo({ top: 0 }));
-    }
-    return next;
+  const importErrors = preview?.errors ?? parsed.errors;
+  function editItem(item?: PracticeItem, groupId = selectedCategory || activeGroups[0]?.id || '') {
+    setError('');
+    setEditor(item ? { id: item.id, groupId: item.group_id, prompt: item.prompt, outline: item.outline, code: item.code, question_type: item.question_type, script: item.script, reference_url: item.reference_url, sortOrder: item.sort_order, starred: !!item.starred, archived: !!item.archived, revision: item.revision }
+      : { groupId, prompt: '', outline: '', code: '', question_type: '', script: '', reference_url: '', sortOrder: 0, starred: false, archived: false });
   }
-  function editItem(item?: PracticeItem, groupId = activeGroups[0]?.id ?? '') {
-    setEditor(item ? { id: item.id, groupId: item.group_id, prompt: item.prompt, outline: item.outline, sortOrder: item.sort_order, starred: !!item.starred, archived: !!item.archived, revision: item.revision }
-      : { groupId, prompt: '', outline: '', sortOrder: 0, starred: false, archived: false });
+  async function saveItem(item: PracticeItem, changes: ItemChanges) {
+    while (lock.current) await new Promise(resolve => setTimeout(resolve, 25));
+    const current = dataRef.current?.items.find(value => value.id === item.id) ?? item;
+    return mutate(itemUpdateBody(item, current, changes), { quiet: true });
   }
-  function itemBody(item: PracticeItem) { return { action: 'item', id: item.id, groupId: item.group_id, prompt: item.prompt, outline: item.outline, sortOrder: item.sort_order, revision: item.revision, starred: !!item.starred, archived: !!item.archived }; }
-  function openHistory(id: string) { setHistoryId(id); }
-  async function previewImport() {
+  async function quickRate(item: PracticeItem, rating: Rating, detail = false) {
+    if (lock.current) return;
+    const day = studyDay(), old = visits.current.get(item.id);
+    const visit = old && old.day === day && old.detail === detail && (detail || old.until > Date.now()) ? old : { id: crypto.randomUUID(), day, until: Infinity, detail };
+    visits.current.set(item.id, visit);
+    if (!await mutate({ action: 'practice', itemId: item.id, revision: item.revision, day, id: visit.id, rating }, { quiet: true })) return;
+    visit.until = Date.now() + 8000;
+    if (!detail) { for (const [id, value] of visits.current) if (id !== item.id && !value.detail) visits.current.delete(id); }
+    setToast({ itemId: item.id, id: visit.id, rating }); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), 8000);
+  }
+  async function undoQuick() {
+    if (!toast || lock.current) return;
+    const item = dataRef.current?.items.find(item => item.id === toast.itemId); if (!item) return;
+    if (await mutate({ action: 'attempt', itemId: item.id, attemptId: toast.id, revision: item.revision, deleted: 1 }, { quiet: true })) { visits.current.delete(item.id); setToast(null); }
+  }
+  const star = (item: PracticeItem) => { void mutate({ ...itemBody(item), starred: !item.starred }, { quiet: true }); };
+  function openRow(id: string) {
+    if (!selected) { visits.current.delete(id); setError(''); setDetailId(id); return; }
+    const next = new Set(selected);
+    if (!next.delete(id)) next.add(id);
+    setSelected(next);
+  }
+  async function bulk(changes: Record<string, boolean>) {
+    if (await mutate({ action: 'bulk', items: picked.map(item => ({ id: item.id, revision: item.revision })), ...changes })) setSelected(new Set());
+  }
+  function startSession(items: PracticeItem[]) {
+    if (!items.length) return;
+    setError(''); setNotice(''); setDetailId(null); setSession({ key: Date.now(), queue: practiceQueue(items, shuffle) });
+  }
+  async function runImport(isPreview: boolean) {
     if (lock.current || !data) return;
-    lock.current = true; setBusy(true); setError('');
-    try { setPreview(await request<Preview>(endpoint, { action: 'import', setId: target, source, preview: true })); }
-    catch (value) { setError(value instanceof Error ? value.message : '操作失败，请重试。'); }
-    finally { lock.current = false; setBusy(false); }
-  }
-  async function importContent() {
-    if (lock.current || !data) return;
-    lock.current = true; setBusy(true); setError(''); setUndo(null);
+    lock.current = true; setBusy(true); setError(''); setNotice('');
     try {
-      const result = await request<Preview>(endpoint, { action: 'import', setId: target, source });
-      if (result.errors.length) { setPreview(result); return; }
+      const result = await request<Preview>(endpoint, { action: 'import', setId: target, source, preview: isPreview });
+      if (isPreview || result.errors.length) { setPreview(result); return; }
       await load(); setModal(null); setSource(''); setPreview(null);
-      setNotice(t('导入完成：新增 {0} 道，跳过 {1} 道。', result.added, result.skipped));
-    } catch (value) { setError(value instanceof Error ? value.message : '操作失败，请重试。'); }
+      setNotice(t('导入完成：新增 {0} 道，更新 {1} 道，未变 {2} 道。', result.added, result.updated, result.unchanged));
+    } catch (value) { setError(value instanceof Error ? value.message : '操作失败，请重试。'); setPreview(null); }
     finally { lock.current = false; setBusy(false); }
   }
-  const dialog = (title: string, onClose: () => void, children: React.ReactNode) => <Dialog title={title} closeLabel={t('关闭')} onClose={() => { if (!busy) onClose(); }}>{error && <p role="alert" className="rounded-md border border-destructive/30 p-3 text-sm text-destructive">{t(error)}</p>}{notice === '已复制。' && <p role="status" className="text-sm text-muted-foreground">{t(notice)}</p>}{children}</Dialog>;
-
-  const actions = { busy, onRecord: record, onHistory: openHistory, onStar: (item: PracticeItem) => { void mutate({ ...itemBody(item), starred: !item.starred }); } };
-  function startRound(scope: RoundScope = round?.scope ?? 'all') {
-    if (!data) return;
-    setRound(startPracticeRound(contentItems, data.setIds.join(','), data.day, Math.random, scope, shuffle));
-    setNotice('');
-    requestAnimationFrame(() => workspaceRef.current?.closest('main')?.scrollTo({ top: 0 }));
+  function openModal(next: Modal) {
+    setError(''); setNotice(''); setSetName(''); setPreview(null);
+    if (next === 'goal') setGoal(String(data?.dailyGoal ?? ''));
+    setModal(next);
   }
-  function leaveRound() {
-    setRound(null); setNotice('');
-    requestAnimationFrame(() => workspaceRef.current?.closest('main')?.scrollTo({ top: 0 }));
-  }
+  const dialog = (title: string, onClose: () => void, children: React.ReactNode, pending = false) => <Dialog title={title} closeLabel={t('关闭')} onClose={() => { if (!busy || pending) onClose(); }}>{error && <p role="alert" className="rounded-md border border-destructive/30 p-3 text-sm text-destructive">{t(error)}</p>}{notice === '已复制。' && <p role="status" className="text-sm text-muted-foreground">{t(notice)}</p>}{children}</Dialog>;
   function downloadExport() {
-    const url = URL.createObjectURL(new Blob(['\uFEFF', exportText], { type: 'text/markdown;charset=utf-8' }));
+    const url = URL.createObjectURL(new Blob(['﻿', exportText], { type: 'text/markdown;charset=utf-8' }));
     const link = document.createElement('a'); link.href = url; link.download = `weave-practice-${exportScope}-${new Date().toISOString().slice(0, 10)}.md`;
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  const setLabel = data?.sets.filter(set => data.setIds.includes(set.id)).map(set => set.name) ?? [];
+  const goalMet = !!data && practiced >= data.dailyGoal;
+  const menuItems: [Modal, string, typeof Import][] = [['import', '导入', Import], ['imports', '导入记录', History], ['export', '导出', Download], ['manage', '管理分类与题库', Settings2], ['goal', '每日目标', Target]];
 
-  return <section ref={workspaceRef} className="mx-auto w-full max-w-6xl space-y-4 p-4 pb-24 sm:p-6 sm:pb-24">
-    <header className="flex items-center justify-between gap-3"><div className="min-w-0"><h1 className="m-0 text-xl font-semibold tracking-tight sm:text-2xl">{t(round ? '练习模式' : '练习清单')}</h1><p className="mt-1 hidden text-sm text-muted-foreground sm:block">{round ? data?.sets.find(set => set.id === data.setId)?.name : t('记录每次练习，看见掌握的变化。')}</p></div><div className="flex shrink-0 gap-2">
-      {round ? <><label className="flex h-11 shrink-0 cursor-pointer items-center gap-2 px-1 text-sm"><Switch checked={shuffle} aria-label={t('随机顺序')} disabled={busy} onClick={() => changeShuffle(!shuffle)}/><span>{t('随机')}</span></label><Button variant="outline" className="h-11 px-3" disabled={busy} onClick={() => startRound()}><RotateCcw size={15}/><span className="hidden sm:inline">{t('重新开始')}</span><span className="sr-only sm:hidden">{t('重新开始')}</span></Button><Button variant="ghost" className="h-11 px-3" aria-label={t('返回题库')} title={t('返回题库')} disabled={busy} onClick={leaveRound}><ArrowLeft size={16}/><span className="hidden sm:inline">{t('返回题库')}</span></Button></> : <><Button variant="outline" className="h-11 px-3" disabled={busy || !data?.setId} onClick={() => { setModal('import'); setPreview(null); }}><Import size={15}/>{t('导入')}</Button><Button variant="outline" className="h-11 px-3" aria-label={t('导出')} title={t('导出')} disabled={busy || !data?.setId} onClick={() => { setNotice(''); setModal('export'); }}><Download size={15}/><span className="hidden sm:inline">{t('导出')}</span></Button><Button variant="ghost" className="h-11 px-3" disabled={busy || !data} onClick={() => { setSetName(''); setModal('manage'); }}><Settings2 size={15}/><span className="hidden sm:inline">{t('管理')}</span><span className="sr-only sm:hidden">{t('管理')}</span></Button></>}
-    </div></header>
-    {error && <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{t(error)}</div>}
-    {notice && <p role="status" className="text-xs text-muted-foreground">{t(notice)}</p>}
-    {data && data.sets.length > 0 && <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border bg-card px-4 py-3 text-sm"><div className="flex flex-wrap items-center gap-x-4 gap-y-1">{starredItems.length > 0 && <span className="font-medium"><Star size={14} className="mr-1 inline fill-amber-400 text-amber-600 align-[-2px]"/>{t('星标今日')} <span className="tabular-nums">{starredItems.filter(item => item.today_count > 0).length}/{starredItems.length}</span> · {t('完成 {0} 遍', completedPasses(starredItems))}</span>}<span className={starredItems.length ? 'text-muted-foreground' : 'font-medium'}>{t('今日练习')} <span className="tabular-nums">{stats.practiced}/{stats.total}</span></span><span className="text-xs text-muted-foreground">{t('今日共 {0} 次', stats.attempts)}</span></div><span className="hidden text-xs text-muted-foreground sm:inline">{t('学习日 {0} · 日本时间 04:00 更新', data.day)}</span></div>}
-    {!data ? <Card><CardContent className="space-y-3 p-5 !pt-5"><p>{t('加载中…')}</p>{error && <Button variant="outline" onClick={() => void load().then(() => setError('')).catch(value => setError(value.message))}>{t('重试')}</Button>}</CardContent></Card> : !data.sets.length ?
-      <Card><CardContent className="space-y-4 p-6 !pt-6"><h2 className="font-semibold">{t('创建第一个练习集')}</h2><p className="text-sm text-muted-foreground">{t('分类、题目和回答要点都可以自由编辑。')}</p><form className="flex gap-2" onSubmit={async event => { event.preventDefault(); await mutate({ action: 'set', name: setName }); }}><Input className="min-w-0 flex-1" aria-label={t('练习集名称')} placeholder={t('练习集名称')} value={setName} maxLength={100} onChange={event => setSetName(event.target.value)} required/><Button disabled={busy}>{t('创建')}</Button></form></CardContent></Card> : round ?
-      <PracticeRoundView key={round.order.join('|')} items={orderedPracticeItems(contentItems, round)} groups={activeGroups} round={round} onNewRound={() => startRound()} {...actions}/> : <>
-      <div className="flex gap-2"><div role="group" aria-label={t('练习集（可多选）')} className="flex min-w-0 flex-1 flex-wrap gap-2">{data.sets.map(set => { const on = data.setIds.includes(set.id); return <Button key={set.id} variant={on ? 'secondary' : 'outline'} aria-pressed={on} className={`h-11 min-w-0 px-3 ${on ? 'border border-primary/40' : 'text-muted-foreground'}`} disabled={busy || (on && data.setIds.length === 1)} onClick={() => toggleSet(set.id)}>{on ? <Check size={15}/> : <Plus size={15}/>}<span className="truncate">{set.name}</span></Button>; })}</div><Button variant="outline" aria-label={t('新增题目')} className="h-11 px-3" disabled={busy || !activeGroups.length} onClick={() => editItem()}><Plus size={16}/><span className="hidden sm:inline">{t('新增题目')}</span></Button></div>
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-[minmax(0,1fr)_10rem_8rem_auto]"><Input className="col-span-2 h-11 lg:col-span-1" aria-label={t('搜索编号、题目或要点')} placeholder={t('搜索编号、题目或要点')} value={search} onChange={event => setSearch(event.target.value)}/><select aria-label={t('筛选大分类')} className={selectStyle} value={selectedCategory} onChange={event => setCategoryId(event.target.value)}><option value="">{t('全部分类')}</option>{activeGroups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select><select aria-label={t('筛选')} className={selectStyle} value={filter} onChange={event => setFilter(event.target.value as Filter)}>{([['all', '全部'], ['unpracticed', '今天没练'], ['unknown', '不会'], ['shaky', '卡顿'], ['fluent', '流畅'], ['unrated', '未评级'], ['starred', '星标']] as [Filter, string][]).map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}</select><div className="col-span-2 flex gap-2 lg:col-span-1"><label className="flex h-11 shrink-0 cursor-pointer items-center gap-2 px-1 text-sm"><Switch checked={shuffle} aria-label={t('随机顺序')} disabled={busy} onClick={() => changeShuffle(!shuffle)}/><span>{t('随机')}</span></label>{starredItems.length > 0 && <Button className="h-11 min-w-0 flex-1 px-3 lg:flex-none" disabled={busy} onClick={() => startRound('starred')}><Star size={16}/><span className="sm:hidden">{t('速成 {0} 题', starredItems.length)}</span><span className="hidden sm:inline">{t('速成练习 · 星标 {0} 题', starredItems.length)}</span></Button>}<Button variant={starredItems.length ? 'outline' : 'default'} className="h-11 min-w-0 flex-1 px-3 lg:flex-none" disabled={busy || !activeItems.length} onClick={() => startRound('all')}>{shuffle ? <Shuffle size={16}/> : <ListOrdered size={16}/>}{t(starredItems.length ? '全部练习' : '开始练习')}</Button></div></div>
-      {!activeItems.length ? <div className="space-y-3 rounded-lg border p-6 text-center"><p className="text-sm text-muted-foreground">{t('还没有题目，导入内容即可开始。')}</p><Button onClick={() => setModal('import')}><Import size={15}/>{t('导入')}</Button></div> : !visible.length ? <p className="py-8 text-center text-sm text-muted-foreground">{t('没有符合条件的题目。')}</p> : <PracticeBank items={visible} groups={activeGroups} {...actions}/>}
+  const quickToast = toast && <div role="status" className="fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-md border bg-background px-4 py-2 text-xs shadow-md">{t('已记录 {0} · {1}', displayCode(data?.items.find(item => item.id === toast.itemId) ?? { code: '', question_number: 0 }), t(ratingLabels[toast.rating]))}<Button variant="ghost" className="h-8 px-2 text-xs" disabled={busy} onClick={() => void undoQuick()}>{t('撤销')}</Button></div>;
+  return <section className="mx-auto w-full max-w-5xl space-y-3 p-4 pb-24 sm:p-6 sm:pb-24">
+    <h1 className="sr-only">{t('练习清单')}</h1>
+    {data && data.sets.length > 0 && <>
+      <header className="flex flex-wrap items-center gap-2">
+        <DropdownMenu label={t('选择练习集（可多选）')} align="start" className="min-w-0" triggerClassName="max-w-full" disabled={busy} trigger={<><span className="truncate">{setLabel.length > 1 ? t('{0} 等 {1} 个题库', setLabel[0], setLabel.length) : setLabel[0]}</span><ChevronDown size={14} className="shrink-0"/></>}>
+          {() => data.sets.map(set => { const on = data.setIds.includes(set.id); return <label key={set.id} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-sm px-3 text-sm hover:bg-accent"><Checkbox checked={on} disabled={busy || (on && data.setIds.length === 1)} onChange={() => toggleSet(set.id)}/><span className="min-w-0 break-words">{set.name}</span></label>; })}
+        </DropdownMenu>
+        <span title={t('学习日 {0} · 日本时间 04:00 更新', data.day)} className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium tabular-nums ${goalMet ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'text-muted-foreground'}`}>{t('今日目标 {0}/{1}', practiced, data.dailyGoal)}</span>
+        <div className="ml-auto flex shrink-0 gap-2">
+          <Button variant="outline" className="h-11 px-3" aria-label={t('新增题目')} disabled={busy || !activeGroups.length} onClick={() => editItem()}><Plus size={16}/><span className="hidden sm:inline">{t('新增题目')}</span></Button>
+          <DropdownMenu label={t('更多')} disabled={busy} trigger={<Ellipsis size={18}/>}>{close => <>
+            {menuItems.map(([key, label, Icon]) => <DropdownMenuItem key={key} onClick={() => { close(); openModal(key); }}><Icon size={15}/>{t(label)}</DropdownMenuItem>)}
+            <DropdownMenuItem onClick={() => { close(); setSelected(selected ? null : new Set()); }}><ListChecks size={15}/>{t(selected ? '退出批量管理' : '批量管理')}</DropdownMenuItem>
+          </>}</DropdownMenu>
+        </div>
+      </header>
+      <div className="flex flex-col gap-2">
+        <div className="min-w-0"><TabsList role="group" aria-label={t('筛选大分类')} className="h-auto max-w-full flex-wrap !justify-start">{[{ id: '', name: t('全部') }, ...activeGroups].map(group => <TabsTrigger key={group.id} type="button" className="min-h-9" active={selectedCategory === group.id} aria-pressed={selectedCategory === group.id} onClick={() => setCategoryId(group.id)}>{group.name}</TabsTrigger>)}</TabsList></div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input className="h-11 w-full min-w-0 sm:w-44" aria-label={t('搜索编号、题目或要点')} placeholder={t('搜索')} value={search} onChange={event => setSearch(event.target.value)}/>
+          <select aria-label={t('筛选')} className={selectStyle} value={status} onChange={event => setStatus(event.target.value as StatusFilter)}><option value="all">{t('全部')}</option><option value="starred">{t('星标')}</option><option value="unfinished">{t('未满级')}</option></select>
+          <Button className="ml-auto h-11" disabled={busy || !visible.length} onClick={() => startSession(visible)}><Play size={15}/>{t('开始练习')}</Button>
+        </div>
+      </div>
+      {selected && <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 p-2 text-sm"><span className="px-2">{t('已选 {0} 题', picked.length)}</span><Button variant="ghost" onClick={() => setSelected(new Set(picked.length === visible.length ? [] : visible.map(item => item.id)))}>{t(picked.length === visible.length && picked.length ? '取消全选' : '全选')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => void bulk({ starred: true })}>{t('加星标')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => void bulk({ starred: false })}>{t('取消星标')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => { if (window.confirm(t('归档所选题目？练习历史会保留。'))) void bulk({ archived: true }); }}>{t('归档')}</Button><Button className="ml-auto" onClick={() => setSelected(null)}>{t('完成')}</Button></div>}
     </>}
+    {error && !session && <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{t(error)}</div>}
+    {notice && !session && <p role="status" className="text-xs text-muted-foreground">{t(notice)}</p>}
+    {!data ? <Card><CardContent className="space-y-3 p-5 !pt-5"><p>{t('加载中…')}</p>{error && <Button variant="outline" onClick={() => void load().then(() => setError('')).catch(value => setError(value.message))}>{t('重试')}</Button>}</CardContent></Card> : !data.sets.length ?
+      <Card><CardContent className="space-y-4 p-6 !pt-6"><h2 className="font-semibold">{t('创建第一个练习集')}</h2><p className="text-sm text-muted-foreground">{t('分类、题目和关键词提示都可以自由编辑。')}</p><form className="flex gap-2" onSubmit={async event => { event.preventDefault(); await mutate({ action: 'set', name: setName }); }}><Input className="min-w-0 flex-1" aria-label={t('练习集名称')} placeholder={t('练习集名称')} value={setName} maxLength={100} onChange={event => setSetName(event.target.value)} required/><Button disabled={busy}>{t('创建')}</Button></form></CardContent></Card> :
+      !activeItems.length ? <div className="space-y-3 rounded-lg border p-6 text-center"><p className="text-sm text-muted-foreground">{t('还没有题目，导入内容即可开始。')}</p><Button onClick={() => openModal('import')}><Import size={15}/>{t('导入')}</Button></div> :
+      !visible.length ? <p className="py-8 text-center text-sm text-muted-foreground">{t('没有符合条件的题目。')}</p> :
+      <PracticeList searching={!!search.trim()} onRate={(item, rating) => void quickRate(item, rating)} items={visible} groups={activeGroups} busy={busy} selected={selected} onOpen={openRow} onStar={star}/>}
 
-    {undo && <div role="status" className="fixed bottom-5 left-4 right-4 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg border bg-background p-3 shadow-lg"><span className="text-sm">{t('已记录，可撤销本次操作。')}</span><Button variant="outline" disabled={busy} onClick={() => void mutate({ action: 'attempt', ...undo }, { undoing: true })}><RotateCcw size={15}/>{t('撤销')}</Button></div>}
-
+    {/* Overlays share one wrapper so the page spacing rules never move them. */}
+    <div>
+    {session && data && <FocusMode key={session.key} initialQueue={session.queue} items={contentItems} groups={activeGroups} day={data.day} shuffle={shuffle} busy={busy} error={error}
+      onShuffle={changeShuffle} onSave={body => mutate(body, { quiet: true })} onStar={star} onEditSave={saveItem} strategy={strategy} onStrategy={setStrategy} onExit={() => { setSession(null); setError(''); }}/>}
+    {!session && <StrategyDrawer open={strategy} onOpenChange={setStrategy}/>}
 
     {modal === 'export' && dialog(t('导出题库与练习数据'), () => setModal(null), <>
       <label className="block space-y-2 text-sm"><span>{t('导出范围')}</span><select className={`${selectStyle} w-full`} value={exportScope} onChange={event => setExportScope(event.target.value as 'current' | 'all')}><option value="current">{t('所选题库（含归档与全部历史）')}</option><option value="all">{t('全部题库（含归档与全部历史）')}</option></select></label>
@@ -230,33 +257,34 @@ export default function PracticeWorkspace() {
     </>)}
 
     {modal === 'import' && data && dialog(t('导入练习内容'), () => setModal(null), <>
-      <p className="text-sm text-muted-foreground">{t('只导入大分类、题目和整块回答要点，不改变练习历史。')}</p>{targetPicker}
+      <p className="text-sm text-muted-foreground">{t('按 ID、题号、code 或同分类同题目匹配：已有题目只更新内容，练习记录保留；其余新增。')}</p>{targetPicker}
       <details className="rounded-md border p-3"><summary className="cursor-pointer text-sm font-medium">{t('导入规则 / 给 AI 的整理指令')}</summary><pre className="mt-3 whitespace-pre-wrap break-words text-xs leading-6">{language === 'en' ? importInstructionsEnglish : importInstructions}</pre><Button className="mt-3" variant="outline" onClick={() => { void navigator.clipboard.writeText(language === 'en' ? importInstructionsEnglish : importInstructions).then(() => setNotice('已复制。')).catch(() => setError('复制失败，请手动选择文本。')); }}>{t('复制指令')}</Button></details>
-      <label className="block space-y-2 text-sm"><span>{t('粘贴导入文本')}</span><Textarea className="min-h-64 font-mono text-sm" disabled={busy} value={source} onChange={event => { setSource(event.target.value); setPreview(null); }} placeholder={'# …\nQ: …\nA:\n…'}/></label>
+      <label className="block space-y-2 text-sm"><span>{t('粘贴导入文本（Markdown、JSON 或列表）')}</span><Textarea className="min-h-64 font-mono text-sm" disabled={busy} value={source} onChange={event => { setSource(event.target.value); setPreview(null); }} placeholder={'# …\nQ: …\nA:\n…'}/></label>
       {source.trim() && <p className="text-sm">{t('识别到 {0} 个分类、{1} 道题。', parsed.groups.length, parsed.count)}</p>}
-      {(preview?.errors ?? parsed.errors).length > 0 && source.trim() && <ul role="alert" className="space-y-1 text-sm text-destructive">{(preview?.errors ?? parsed.errors).map((error, index) => <li key={index}>{t('第 {0} 行：{1}', error.line, t(error.message))}</li>)}</ul>}
-      {preview && !preview.errors.length && <p className="text-sm">{t('预计新增 {0} 道，跳过 {1} 道。', preview.added, preview.skipped)}{preview.changed > 0 && ` ${t('{0} 道重复题要点不同，将保留原内容。', preview.changed)}`}</p>}
-      {!!source.trim() && !parsed.errors.length && <details className="max-h-48 overflow-y-auto rounded-md border p-3"><summary className="cursor-pointer text-sm">{t('内容预览')}</summary>{parsed.groups.map(group => <div key={group.name} className="mt-3 space-y-2"><h3 className="font-medium">{group.name}</h3>{group.items.map(item => <div key={item.line} className="border-l pl-3 text-sm"><p className="whitespace-pre-wrap break-words">{item.prompt}</p>{item.outline && <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{item.outline}</p>}</div>)}</div>)}</details>}
-      <p className="text-xs text-muted-foreground">{t('同分类重复题会跳过，原要点与历史保留。已归档分类需先明确恢复。')}</p>
-      <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={busy || !source.trim() || !!parsed.errors.length} onClick={() => void previewImport()}>{t('检查重复')}</Button><Button disabled={busy || !source.trim() || !!parsed.errors.length || !!preview?.errors.length} onClick={() => void importContent()}><Import size={15}/>{busy ? t('保存中…') : t('导入')}</Button></div>
+      {importErrors.length > 0 && source.trim() && <ul role="alert" className="space-y-1 text-sm text-destructive">{importErrors.map((error, index) => <li key={index}>{t(source.trim().replace(/^```\w*\s*/u, '').match(/^[[{]/u) ? '第 {0} 项：{1}' : '第 {0} 行：{1}', error.line, t(error.message))}</li>)}</ul>}
+      {preview && !preview.errors.length && <><p className="text-sm font-medium">{t('预计新增 {0} 道，更新 {1} 道，未变 {2} 道。', preview.added, preview.updated, preview.unchanged)}</p>{preview.changes.length > 0 && <div className="max-h-72 overflow-y-auto"><ChangeList changes={preview.changes}/></div>}</>}
+      <div className="flex flex-wrap justify-end gap-2"><Button variant={preview ? 'outline' : 'default'} disabled={busy || !source.trim() || !!parsed.errors.length} onClick={() => void runImport(true)}>{t('预览改动')}</Button>{preview && <Button disabled={busy || !!preview.errors.length || !preview.changes.length} onClick={() => void runImport(false)}><Import size={15}/>{busy ? t('保存中…') : t('确认导入')}</Button>}</div>
     </>)}
+
+    {modal === 'imports' && dialog(t('导入记录'), () => setModal(null), <ImportHistory endpoint={endpoint}/>)}
+
+    {modal === 'goal' && dialog(t('每日目标'), () => setModal(null), <form className="space-y-4" onSubmit={event => { event.preventDefault(); void mutate({ action: 'goal', goal: Number(goal) }, { close: true }); }}><label className="block space-y-2 text-sm"><span>{t('每天练习的题数')}</span><Input type="number" min={1} max={500} step={1} required value={goal} onChange={event => setGoal(event.target.value)}/></label><div className="flex justify-end"><Button disabled={busy}>{busy ? t('保存中…') : t('保存')}</Button></div></form>)}
+
+    {detailItem && !editor && !session && dialog(t('练习详情'), async () => { if (await detailEditing.flush()) setDetailId(null); }, <DetailContent key={detailItem.id} item={detailItem} attempts={attempts} busy={busy} fieldEditor={detailEditing}
+      canPractice={contentItems.some(item => item.id === detailItem.id)} onStar={star} groups={activeGroups} onRate={rating => void quickRate(detailItem, rating, true)} onPractice={async () => { if (await detailEditing.flush()) startSession([detailItem]); }}
+      footer={toast?.itemId === detailItem.id ? quickToast : null} onChange={(attemptId, changes) => void mutate({ action: 'attempt', itemId: detailItem.id, attemptId, revision: detailItem.revision, ...changes }, { quiet: true })}/>, true)}
 
     {editor && data && dialog(t(editor.id ? '编辑题目' : '新增题目'), () => setEditor(null), <form className="space-y-4" onSubmit={event => { event.preventDefault(); void mutate({ action: 'item', ...editor }, { close: true }); }}>
       <label className="block space-y-2 text-sm"><span>{t('大分类')}</span><select required className={`${selectStyle} w-full`} value={editor.groupId} onChange={event => setEditor({ ...editor, groupId: event.target.value })}>{activeGroups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>
       <label className="block space-y-2 text-sm"><span>{t('题目')}</span><Textarea required maxLength={4000} value={editor.prompt} onChange={event => setEditor({ ...editor, prompt: event.target.value })}/></label>
-      <label className="block space-y-2 text-sm"><span>{t('回答要点（可选）')}</span><Textarea className="min-h-48" maxLength={200000} value={editor.outline} onChange={event => setEditor({ ...editor, outline: event.target.value })}/></label>
+      <label className="block space-y-2 text-sm"><span>{t('题目编号')}</span><Input maxLength={40} placeholder="A01" value={editor.code} onChange={event => setEditor({ ...editor, code: event.target.value })}/></label>
+      <label className="block space-y-2 text-sm"><span>{t('题目分类')}</span><TypeInput value={editor.question_type} onChange={value => setEditor({ ...editor, question_type: value })}/></label>
+      <label className="block space-y-2 text-sm"><span>{t('关键词提示（可选）')}</span><Textarea className="min-h-40" maxLength={200000} value={editor.outline} onChange={event => setEditor({ ...editor, outline: event.target.value })}/></label>
+      <label className="block space-y-2 text-sm"><span>{t('参考稿（可选）')}</span><Textarea className="min-h-32" maxLength={MAX_SCRIPT} value={editor.script} onChange={event => setEditor({ ...editor, script: event.target.value })}/></label>
+      <label className="block space-y-2 text-sm"><span>{t('参考链接（可选）')}</span><Input type="url" maxLength={2000} placeholder="https://" value={editor.reference_url} onChange={event => setEditor({ ...editor, reference_url: event.target.value })}/></label>
       {editor.id && <label className="block space-y-2 text-sm"><span>{t('排序（数字越小越靠前）')}</span><Input type="number" min={0} step={1} required value={editor.sortOrder} onChange={event => setEditor({ ...editor, sortOrder: Number(event.target.value) })}/></label>}
       <div className="flex justify-end"><Button disabled={busy}>{busy ? t('保存中…') : t('保存')}</Button></div>
     </form>)}
-
-    {historyItem && dialog(t('练习详情'), () => setHistoryId(null), <>
-      <p className="font-mono text-xs text-muted-foreground">{questionCode(historyItem)}</p>
-      <div className="flex items-start justify-between gap-3"><h3 className="min-w-0 whitespace-pre-wrap break-words font-medium">{historyItem.prompt}</h3><Button variant="outline" className="shrink-0" disabled={busy} onClick={() => { setHistoryId(null); editItem(historyItem); }}><Pencil size={14}/>{t('编辑')}</Button></div>
-      {!!historyItem.outline && <details className="rounded-md border p-3"><summary className="cursor-pointer text-sm">{t('回答要点')}</summary><p className="mt-3 whitespace-pre-wrap break-words text-sm leading-7">{historyItem.outline}</p></details>}
-      <PracticeProgress item={historyItem} expanded/>
-      <p className="text-sm text-muted-foreground">{t('按次保留记录。取消今日勾选时，请在这里选择具体记录删除。')}</p>
-      {attempts === null ? <p>{t('加载中…')}</p> : !attempts.length ? <p className="text-sm text-muted-foreground">{t('还没有练习记录。')}</p> : attempts.map(attempt => <AttemptRow key={attempt.id} attempt={attempt} busy={busy} date={dateTime(attempt.created_at)} onSave={changes => void mutate({ action: 'attempt', itemId: historyItem.id, attemptId: attempt.id, revision: historyItem.revision, ...changes })}/>)}
-    </>)}
 
     {modal === 'manage' && data && dialog(t('管理练习内容'), () => setModal(null), <>
       <form className="space-y-2" onSubmit={async event => { event.preventDefault(); if (await mutate({ action: 'set', name: setName })) setSetName(''); }}><label htmlFor="new-practice-set" className="text-sm font-medium">{t('新增练习集')}</label><div className="flex gap-2"><Input id="new-practice-set" value={setName} required maxLength={100} onChange={event => setSetName(event.target.value)}/><Button disabled={busy}><Plus size={16}/>{t('创建')}</Button></div></form>
@@ -267,27 +295,11 @@ export default function PracticeWorkspace() {
         <details className="rounded-md border p-3"><summary className="cursor-pointer text-sm font-medium">{t('题目管理（含归档）')}</summary><div className="mt-3 divide-y">{data.items.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div className="min-w-0 flex-1"><p className="whitespace-pre-wrap break-words text-sm">{item.prompt}</p><p className="text-xs text-muted-foreground">{data.groups.find(group => group.id === item.group_id)?.name} · {item.archived ? t('已归档') : t('使用中')}</p></div><div className="flex gap-1"><Button variant="ghost" className="min-h-11" disabled={busy || !!data.groups.find(group => group.id === item.group_id)?.archived} onClick={() => { setModal(null); editItem(item); }}>{t('编辑')}</Button><Button variant="outline" className="min-h-11" disabled={busy || !!data.groups.find(group => group.id === item.group_id)?.archived} onClick={() => { if (item.archived || window.confirm(t('归档题目？练习历史会保留。'))) void mutate({ ...itemBody(item), archived: !item.archived }); }}>{t(item.archived ? '恢复' : '归档')}</Button></div></div>)}</div></details>
       </>}
     </>)}
+    </div>
+  {!detailItem && quickToast}
   </section>;
 }
 
-function PracticeProgress({ item, expanded = false }: { item: PracticeItem; expanded?: boolean }) {
-  const { t } = useLanguage(), progress = fluentProgress(item);
-  const unrated = item.total_count - item.fluent_count - item.shaky_count - item.unknown_count;
-  return <div className="space-y-2 rounded-md border bg-muted/20 p-3"><div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{t('流畅进度')} <strong className="tabular-nums">{progress.score} / 100</strong></span>{progress.status !== 'learning' && <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">{progress.status === 'passed' ? <Check size={14}/> : <RotateCcw size={14}/>} {t(progress.status === 'passed' ? '目标达成' : '待复习')}</span>}</div>
-    <div role="progressbar" aria-label={t('流畅进度')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.score} className="h-1.5 overflow-hidden rounded-full bg-secondary"><div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${progress.score}%` }}/></div>
-    <p className="text-xs leading-5 text-muted-foreground">{progress.remaining ? t('再获得 {0} 次流畅记录，即可达到 100 分。', progress.remaining) : progress.status === 'review' ? t('积分保留，建议再练一次。') : t('已达成练习目标，仍可继续复习。')}</p>
-    <details open={expanded}><summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground"><ChevronDown size={13}/>{t('已练 {0} 次 · 查看次数', item.total_count)}</summary><div className="flex flex-wrap gap-x-4 gap-y-2 pb-1 text-xs">{ratings.map(value => { const Icon = symbols[value]; return <span key={value} className={`inline-flex items-center gap-1 ${color[value]}`}><Icon size={12}/>{t(ratingLabels[value])} {item[`${value}_count`]}</span>; })}{unrated > 0 && <span className="text-muted-foreground">{t('未评级')} {unrated}</span>}</div></details>
-  </div>;
-}
-
-function AttemptRow({ attempt, busy, date, onSave }: { attempt: Attempt; busy: boolean; date: string; onSave: (changes: Record<string, unknown>) => void }) {
-  const { t } = useLanguage();
-  const [note, setNote] = useState(attempt.note);
-  useEffect(() => { setNote(attempt.note); }, [attempt.note]);
-  return <div className={`space-y-3 rounded-md border p-3 ${attempt.deleted ? 'bg-muted/40' : ''}`}><div className="flex flex-wrap items-center justify-between gap-2"><div className="text-sm"><span className="font-medium">{date} JST</span><p className="text-xs text-muted-foreground">{t('学习日 {0}', attempt.study_day)} · {attempt.rating ? t(ratingLabels[attempt.rating]) : t('未评级')}{!!attempt.deleted && ` · ${t('已删除')}`}</p></div><Button className="min-h-11" variant="ghost" disabled={busy} onClick={() => { if (attempt.deleted || window.confirm(t('删除这一条练习记录？其他记录会保留。'))) onSave({ deleted: attempt.deleted ? 0 : 1 }); }}>{attempt.deleted ? <RotateCcw size={15}/> : <Trash2 size={15}/>} {t(attempt.deleted ? '恢复' : '删除')}</Button></div>
-    {!attempt.deleted && <><label className="block space-y-2 text-sm"><span>{t('练习备注（可选）')}</span><Textarea disabled={busy} maxLength={20000} value={note} onChange={event => setNote(event.target.value)}/></label><Button variant="outline" disabled={busy || note === attempt.note} onClick={() => onSave({ note })}>{t('保存备注')}</Button></>}
-  </div>;
-}
 function NameForm({ label, initial, busy, onSave }: { label: string; initial: string; busy: boolean; onSave: (name: string) => void }) {
   const { t } = useLanguage(); const [name, setName] = useState(initial);
   return <form className="space-y-2" onSubmit={event => { event.preventDefault(); onSave(name); }}><label className="block space-y-2 text-sm"><span>{label}</span><Input value={name} required maxLength={100} onChange={event => setName(event.target.value)}/></label><Button variant="outline" disabled={busy || name === initial}>{t('保存名称')}</Button></form>;
@@ -299,9 +311,19 @@ function GroupEditor({ group, busy, onSave }: { group: PracticeGroup; busy: bool
 const importInstructionsEnglish = `Convert the supplied material to Weave import text. Output only this format:
 # Category name
 Q: Question
+ID: Q0001
+CODE: A01
+TYPE: 经历行动型
+URL: https://example.com/doc
 A:
 The complete answer outline. Preserve paragraphs, blank lines and lists.
+S:
+The complete reference script.
 
-Use ASCII markers: # plus a space for each category, Q: for each question, and A: on its own line to start the outline. A: is optional. All following text belongs to that outline until the next category or question. Questions may also span multiple lines.
-If a content line begins with #, Q:, A:, or three backticks, prefix it with a backslash; importing removes the backslash.
-Do not add extra fields, explanations, or invented personal facts.`;
+Use ASCII markers: # plus a space for each category and Q: for each question. Questions may span multiple lines.
+ID:, CODE:, TYPE: and URL: are optional single lines placed before A: and S:. Use ID: only to update an existing question, with its fixed code or UUID; never invent one.
+A: (outline) and S: (script) are optional and each stands on its own line, with S: after A:.
+When updating, omitted or empty fields keep their stored value.
+If a content line begins with #, Q:, A:, S:, ID:, CODE:, TYPE:, URL:, or three backticks, prefix it with a backslash; importing removes the backslash.
+TYPE: is a question type separate from the category (40 characters max). Suggested values: 经历行动型, 判断选择型, 质询压力型, 观点假设型; free text is allowed. JSON uses question_type. Plain lists are also accepted: code, question, type ending in 型, then hints until the next code or category; four tab-separated columns work too. Declare letter categories with A. Example category.
+Do not add other fields, explanations, or invented personal facts.`;

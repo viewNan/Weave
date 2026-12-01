@@ -4,7 +4,7 @@ export type PracticeExportSnapshot = {
   schema_version: 1; exported_at: string; scope: 'current' | 'all'; timezone: 'Asia/Tokyo'; study_day_boundary: '04:00'; numbering_last_allocated: number;
   sets: (PracticeSet & { created_at: string })[];
   groups: (PracticeGroup & { name_key: string })[];
-  items: (Pick<PracticeItem, 'id' | 'question_number' | 'group_id' | 'prompt' | 'outline' | 'sort_order' | 'starred' | 'archived' | 'revision'> & { prompt_key: string })[];
+  items: (Pick<PracticeItem, 'id' | 'question_number' | 'group_id' | 'prompt' | 'outline' | 'question_type' | 'code' | 'script' | 'reference_url' | 'sort_order' | 'starred' | 'archived' | 'revision'> & { prompt_key: string })[];
   attempts: (Attempt & { sequence: number })[];
 };
 
@@ -40,12 +40,12 @@ export function exportMarkdown(snapshot: PracticeExportSnapshot): string {
         const latest = rated.at(-1)?.rating ?? null;
         const counts = { fluent_count: valid.filter(value => value.rating === 'fluent').length, shaky_count: valid.filter(value => value.rating === 'shaky').length, unknown_count: valid.filter(value => value.rating === 'unknown').length };
         const progress = fluentProgress({ ...counts, current_rating: latest });
-        const { prompt, outline, ...metadata } = item;
-        lines.push(`#### ${questionCode(item)}${item.archived || group.archived ? '（已归档）' : ''}`, '', '题目：', fenced(prompt), '', '回答要点：', fenced(outline), '',
+        const { prompt, outline, script, ...metadata } = item;
+        lines.push(`#### ${questionCode(item)}${item.archived || group.archived ? '（已归档）' : ''}`, '', '题目分类：', fenced(item.question_type), '', '题目：', fenced(prompt), '', '关键词提示：', fenced(outline), '', '参考稿：', fenced(script), '',
           `统计：共练 ${valid.length} 次；流畅 ${counts.fluent_count} 次；卡顿 ${counts.shaky_count} 次；不会 ${counts.unknown_count} 次；未评级 ${valid.length - rated.length} 次。`,
           `今日 ${valid.filter(value => value.study_day === day).length} 次；最近评级：${latest ? ratingLabels[latest] : '未评级'}；流畅进度 ${progress.score}/${PASS_SCORE}；还差 ${progress.remaining} 次流畅记录。`,
           `状态：${progress.status === 'passed' ? '目标达成' : progress.status === 'review' ? '待复习' : '积累中'}；另有 ${history.length - valid.length} 条已删除记录，不参与上述统计。`, '',
-          '题目元数据（固定编号、UUID、分类、星标、排序、归档及版本）：', json(metadata), '', '逐次练习记录（完整保留序号、UUID、时间、学习日、评级、备注和删除标记）：', json(history), '');
+          '题目元数据（固定编号、UUID、展示编号、参考链接、分类、星标、排序、归档及版本）：', json(metadata), '', '逐次练习记录（完整保留序号、UUID、时间、学习日、评级、备注和删除标记）：', json(history), '');
       }
     }
   }

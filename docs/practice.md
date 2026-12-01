@@ -9,16 +9,17 @@ Console page and `/api/internal/practice`.
 
 The current score, count display and **Start practice** rules are documented in
 [练习积分、统计与随机练习规则](practice-scoring.md). The bank keeps its original
-category order; only an explicitly started practice round is shuffled.
+category order; only a focus practice session can be shuffled.
 
 ## Storage and release
 
-Apply `frontend/migrations/0013_practice.sql` and then
-`frontend/migrations/0014_practice_question_numbers.sql` to the existing D1 database before
-releasing this feature. For local development, from `frontend`:
+Apply `frontend/migrations/0013_practice.sql`, `0014_practice_question_numbers.sql`
+and `0018_practice_upgrade.sql` to the existing D1 database before releasing. 0018 only
+adds columns and tables; it must run once, before the new code is deployed. For local
+development, from `frontend`:
 
 ```sh
-npx wrangler d1 execute PUSH_SUBSCRIPTIONS_DB --local --file migrations/0013_practice.sql
+npx wrangler d1 execute PUSH_SUBSCRIPTIONS_DB --local --file migrations/0018_practice_upgrade.sql
 ```
 
 Remote migration and deployment are separate release operations. No production
@@ -27,74 +28,88 @@ or opening another device reads the same database. Offline writes are not queued
 
 ## Import format / 导入格式
 
-Only three fields exist: **category, question, whole answer outline**
-（大分类、题目、整块回答要点）. There is no separate examples field and no required
-number or structure of outline points.
+```text
+# 大分类名称
+Q: 题目内容
+ID: Q0001
+CODE: A01
+URL: https://example.com/doc
+A:
+关键词提示整块
+S:
+参考口语稿整块
+```
 
 | Marker | Meaning |
 | --- | --- |
-| `# ` followed by text | Start a category; editable name, 1–100 characters |
-| `Q:` followed by text | Start a question; text can continue on subsequent lines |
-| `A:` on its own line | Start the optional whole outline block |
+| `# ` + text | Category, 1–100 characters |
+| `Q:` + text | Question; may continue on following lines |
+| `ID:` | Optional. Existing question number (`Q0001`) or UUID, for updates only |
+| `CODE:` | Optional display code, up to 40 characters |
+| `URL:` | Optional `http`/`https` reference link |
+| `A:` on its own line | Optional answer outline block |
+| `S:` on its own line | Optional reference script block, after `A:` |
 
-Everything after `A:` belongs to that outline until the next category or `Q:`.
-Paragraphs, blank lines, indentation, punctuation and lists are preserved. Only
-leading/trailing whitespace around a completed block is removed. A new `A:`
-inside a question is an error. A question without an outline can omit `A:`.
+`ID:`, `CODE:` and `URL:` are recognised only before `A:`/`S:`; inside those blocks
+they are ordinary text. Block content keeps paragraphs, indentation and lists. To
+include a literal line starting with a marker (`#`, `Q:`, `A:`, `S:`, `ID:`, `CODE:`,
+`URL:`, three backticks) put a backslash before it. One outer code fence is accepted.
 
-Markers use ASCII punctuation. Malformed reserved markers (including full-width
-colons or lowercase `q:`) report their line number. To include a literal line
-beginning with `#`, `Q:`, `A:`, or three backticks, put a backslash immediately
-before that marker; the importer removes the backslash. This also works after
-indentation. An optional single outer `text`, `markdown`, or unlabelled code fence
-is accepted. Content is plain text, not executable HTML or rendered Markdown.
+JSON is accepted too: an array, or `{"items": [...]}`, of objects with `category`,
+`question`, and optionally `id` or `question_number`, `code`, `outline`, `script`,
+`reference_url`. Unknown fields are errors. Error positions are entry numbers.
 
-Import targets the selected practice set. Same-name categories merge, and a
-duplicate question within a category is skipped. Existing outlines, archives,
-stars, ratings and history are preserved. Comparison uses NFC and collapsed
-whitespace; stored content retains its layout. The same question in another
-category is a separate item. Duplicate questions within the input are errors.
+### Matching and updating
 
-Archived categories block the import until explicitly restored in Manage. No
-archive is silently restored. Every format error blocks the entire import; D1
-batch writes are atomic. Unique constraints make retries skip existing content.
-The server re-parses and re-checks the input rather than trusting a preview.
+Import targets one practice set. Each entry is matched in this order:
 
-The UI exposes the exact AI formatting instructions under Import. It provides a
-local content preview, an optional server duplicate check, and one Import button.
-There is no multi-step wizard. Operational limits per import: 1 MB UTF-8 text,
-100 categories, 1,000 questions, 4,000 characters per question and 200,000
-characters per outline. These are storage limits, not a required outline length.
+1. `ID:` (UUID or question number). A reference that is not found is an error, so a
+   typo never creates a copy.
+2. `CODE:`. Several questions with that code is an error. An unused code falls through.
+3. The same question text in the same category (NFC, collapsed whitespace).
+
+A match updates category, question, code, outline, script and link. **Omitted or empty
+optional fields keep the stored value**; clearing a field is done in the editor. UUID,
+question number, star, order within an unchanged category and all attempts are kept. A
+moved question goes to the end of its new category. Unmatched entries are appended.
+
+The whole import is rejected for any format error, an archived target category, a
+change to an archived question, two entries matching one question, or a resulting
+duplicate text in a category or duplicate code in the set. Writes are one atomic D1
+batch; a question edited between reading and writing cancels it with a conflict.
+
+The dialog requires **预览改动** (added/updated/unchanged, with before and after) before
+**确认导入**. Limits per import: 1 MB, 100 categories, 1,000 questions, 4,000 characters
+per question, 200,000 per outline, 100,000 per script.
+
+### Import history / 导入记录
+
+Every import that adds or updates something stores its time, set, counts and one row
+per changed question with the changed fields before and after (`practice_imports`,
+`practice_import_changes`). The `⋯` menu lists the latest 100. There is no one-click
+revert: restore old text by copying it into the editor or a new import. Manual edits
+in the editor are not archived.
 
 ## Practice semantics
 
 - Study day: **Asia/Tokyo, 04:00** to the next 04:00. Server time is authoritative.
   Midnight does not reset the day. Old-page requests after 04:00 are rejected and
   refreshed, rather than editing the previous day's latest record.
-- First check creates one unrated attempt. Rating afterwards updates that attempt.
-  Rating directly creates an attempt if none exists today.
-- Rating changes correct today's latest attempt. Repeating requires **Practice
-  again (+1)**, which appends an unrated attempt. Earlier attempts remain intact.
-- The controls show this attempt's rating; a separate label shows the most recent
-  rated attempt. An unrated repeat never overwrites the mastery label.
-- The checked box means at least one valid attempt today. Clicking an already
-  checked box opens history; it never deletes all today's attempts.
+- Focus practice creates one attempt per question visit. Rating again within the same
+  visit (via 上一题) corrects that attempt; a new session creates new attempts. Skipping
+  creates nothing. A note typed before rating is saved with the rating.
 - History supports individual soft deletion, restoration and notes. Recent
   attempt changes offer an eight-second undo. Historical deleted rows remain
   recoverable in history after this window.
 - Practice writes use item revisions and atomic conditional batches. A stale
   device cannot overwrite a newer item revision. Retrying the same creation ID
   cannot create a duplicate attempt. Item edits also check the current revision.
-- Statistics exclude archived questions and categories. Today's distinct-question
-  count, total attempts, and latest-rating distribution are separate values.
-  Search and filters change the list, not the practice-set totals.
-- Per-question lifetime counts derive from non-deleted history. Fluent progress
-  is 10 points per fluent attempt, capped at 100, with no daily cap. Counts are
-  available in one expansion; a failed attempt does not reduce earlier points.
-- Start practice creates a client-side shuffled round with latest-rating priority
-  (unable, hesitant, unrated, fluent). Rating a question moves it behind the
-  remaining questions for that round; returning to the bank restores category
-  order. This never overwrites stored item order or creates automatic attempts.
+- The daily goal (default 5, stored in `practice_settings`) counts distinct active
+  questions practiced today in the selected sets.
+- Per-question counts derive from non-deleted history. Fluent progress is 20 points per
+  fluent attempt, capped at 100 (5 dots), with no daily cap.
+- Focus practice uses the filtered list. In order keeps category and question order;
+  shuffled puts unable, hesitant, unrated, then fluent, random within each tier.
 
 ## Verification
 
@@ -111,7 +126,7 @@ migration or Cloudflare Access policy has been applied.
 0014 迁移按现有题库/分类顺序分配首批编号，新题由数据库触发器分配；
 保留历史编号映射，即使以后永久删除题目，也不复用编号。UUID 仍是内部标识。
 
-顶部“导出”可选择当前或全部题库，一次显示可复制的整合文字，也可下载
+`⋯` 菜单里的“导出”可选择当前或全部题库，一次显示可复制的整合文字，也可下载
 UTF-8 Markdown。包括分类、题目、要点、编号、UUID、星标、顺序、归档、
 逐次练习评级、备注、时间、学习日及删除标记；统计和分数按有效历史重新计算。
 导出使用一次数据库查询读取一致快照，接口禁止缓存，不会发送给外部 AI。
@@ -121,13 +136,61 @@ UTF-8 Markdown。包括分类、题目、要点、编号、UUID、星标、顺�
 导出 Markdown 适合阅读、保存及给 AI 整理，不是现有内容导入格式，目前
 没有一键恢复全部历史的功能。实际数据和本地测试数据都不得提交到 Git。
 
-题库主页保持明确的分类标题。每行的“要点”按钮在按钮旁显示无背景遮罩的小浮层，手机无需
-先展开题目；练习卡片也可直接查看要点。星标使用22px图标和44px点击区域。
+题库按分类标题分区，每行只有展示编号、题干、5 格进度和星标；点击整行打开详情。
+专注练习模式是全屏单卡视图。“回答思路”通过列表和练习界面右下角的浮动球打开，
+是无背景遮罩的非模态面板，页面仍可点击和滚动。面板内部滚动，点击浮动球、× 或 Escape
+关闭；Escape 优先关闭面板，不退出练习。开关状态跨卡片和进入/退出练习保留，
+速查卡的编辑、新增和删除仍保存在本机浏览器 `practice-strategies`。
+
+详情中的题干、展示编号、要点、参考稿和链接可就地编辑，空字段可直接添加。
+文字可选中复制，每个字段也有键盘可达的编辑按钮；链接与编辑操作分开。
+保存后保持详情打开；完整“编辑”表单仍用于分类与排序。专注卡片也提供相同的字段编辑器，
+编辑期间禁用评级、跳过和上一题，保存后返回原卡片，保留会话、备注、计时和已显示的提示。
+关闭详情、开始练习、进入完整表单或退出练习前，未保存的改动需要确认放弃。
+保存沿用带版本检查的 item 请求；失败（含版本冲突）保留输入并显示错误。
+内容限制：题干 4,000 字、展示编号 40 字、要点 200,000 字、参考稿 100,000 字，
+参考链接最多 2,000 字且只接受 http/https。
 
 ## 多选练习集
 
-练习集选择是可多选的按钮组：点未选的练习集会把它加入，点已选的会移除，至少保留一个。
-题库列表、统计、筛选、速成练习和全部练习都作用于所选练习集的合集；分类按练习集顺序再按分类顺序排列。
+练习集选择是可多选的下拉框，至少保留一个。
+题库列表、今日目标、筛选和练习都作用于所选练习集的合集；分类按练习集顺序再按分类顺序排列。
 选择保存在网址 `setIds`（逗号分隔，兼容旧的 `setId`）和本机浏览器中。接口 `GET /api/internal/practice?setIds=a,b`
 返回合并后的分类与题目，`setId` 为第一个所选练习集。导入、重命名和新增分类只作用于一个练习集，
 对话框中的“目标练习集”默认是第一个所选练习集。导出的“所选题库”包含全部所选练习集。
+
+
+## 2026-12-01：快捷记录、原位编辑与题目分类
+
+新增迁移 `0019_practice_question_type.sql`，只添加 `question_type TEXT NOT NULL DEFAULT ''`；不修改 0018。本次未在应用数据库执行迁移。题目分类独立于大分类，最多 40 字；建议经历行动型、判断选择型、质询压力型、观点假设型，也接受自由文字。服务保存时省略该字段保留原值，显式空字符串清空；导入中省略或留空则沿用已有可选字段规则，保留原值。仪表盘、搜索、预览、导入变更档案和完整 Markdown 导出均包含此字段。
+
+指针设备上，列表行悬停或键盘聚焦时在固定宽度的进度位置显示 ○ △ × 与星标；触屏与批量管理保留简洁行。快捷记录使用客户端 attempt UUID，防止双击重复创建；提示约 8 秒，可撤销为软删除。提示仍有效时，同题换评级修正同一记录。详情的 `记录本次` 在同一次访问内复用记录；学习日改变后使用新 UUID。学习日仍按东京时间 04:00 切换。
+
+详情的编号、题目、关键词提示、参考稿、参考链接均可点击或通过键盘激活编辑，失焦保存；Escape 还原当前字段。参考稿默认折叠，链接通过独立图标打开。编号为空时显示固定 Q 编号，自定义编号存在时仍保留小号固定 Q 编号。大分类与题目分类在原位更改。编辑字段排队保存并使用最新 revision；失败保留草稿，提供重试和放弃。重试仅允许在原字段未被其他设备改变时重新提交。关闭详情或离开专注练习前等待保存，失败时保持打开。完整表单只用于新增和管理中的编辑。
+
+分类标题可折叠；首个标题旁提供全部折叠/展开。状态存在当前浏览器 localStorage，搜索期间临时展开匹配分类，不覆盖保存状态；练习队列始终包含所有筛选结果。回答思路面板在外部 pointerdown 时关闭，不阻止原点击，面板内编辑与删除确认保持打开。
+
+### 导入格式补充（以下均为虚构示例）
+
+Markdown 在 `A:`/`S:` 前可选填 `TYPE: 经历行动型`；JSON 使用 `question_type`。正文中行首的 `TYPE:` 与其他保留标记一样用反斜杠转义，导入后去掉反斜杠。
+
+支持直接粘贴逐行模板：
+
+```text
+A. 示例大类甲
+标号
+题目
+题目分类
+关键词提示（日语版）
+A01
+サンプルの質問です。
+经历行动型
+キーワード一 / キーワード二
+A02
+別の架空質問ですか。
+判断选择型
+```
+
+也支持四列制表符行：编号、题目、题目分类、关键词提示（最后一列可空）。忽略可选表头：标号、题目、题目分类、关键词提示…、对应主干大类。编号格式为字母加数字，可再接连字符和数字，例如 A01、S1-01。每条逐行记录依次包含编号、单行题目、以「型」结尾的分类，后续所有行直到下一个编号或大分类声明均为提示。
+
+`A. 名称` 声明字母的大分类，可出现在记录前或记录间。未声明的字母由导入规划器在目标练习集中寻找唯一同字母前缀分类；不存在或有歧义时报告原始行号。显式声明按完整名称匹配，不会因字母相同覆盖另一个名称的分类。沿用原有 ID/编号/同分类同题目的匹配、预览、归档保护和导入档案规则。解析格式错误会带行号返回，不猜测缺失内容。

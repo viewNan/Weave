@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test from 'node:test';
-import { completedPasses, fluentProgress, normalized, orderedPracticeItems, PracticeError, practicePriority, questionCode, refreshPracticeRound, startPracticeRound, statistics, studyDay, nextStudyDayDelay, type PracticeItem, type Rating } from '../features/practice/domain.ts';
+import { displayCode, filterItems, fluentProgress, normalized, PracticeError, practicePriority, practiceQueue, questionCode, reorderQueue, studyDay, nextStudyDayDelay, type PracticeItem, type Rating } from '../features/practice/domain.ts';
+import { fieldLimits, itemBody, itemUpdateBody, validateField } from '../features/practice/item-edit.ts';
 import { parseImport } from '../features/practice/import-format.ts';
 import { exportMarkdown } from '../features/practice/export.ts';
 import { PracticeService, type PracticeDatabase, type Statement } from '../features/practice/service.ts';
@@ -20,7 +21,7 @@ class SqlStatement implements Statement {
 }
 class TestDatabase implements PracticeDatabase {
   raw = new DatabaseSync(':memory:');
-  constructor(numbers = true) { this.raw.exec('PRAGMA foreign_keys=ON'); this.raw.exec(readFileSync(new URL('../migrations/0013_practice.sql', import.meta.url), 'utf8')); if (numbers) this.raw.exec(readFileSync(new URL('../migrations/0014_practice_question_numbers.sql', import.meta.url), 'utf8')); }
+  constructor(numbers = true, upgrade = numbers) { this.raw.exec('PRAGMA foreign_keys=ON'); this.raw.exec(readFileSync(new URL('../migrations/0013_practice.sql', import.meta.url), 'utf8')); if (numbers) this.raw.exec(readFileSync(new URL('../migrations/0014_practice_question_numbers.sql', import.meta.url), 'utf8')); if (upgrade) { this.raw.exec(readFileSync(new URL('../migrations/0018_practice_upgrade.sql', import.meta.url), 'utf8')); this.raw.exec(readFileSync(new URL('../migrations/0019_practice_question_type.sql', import.meta.url), 'utf8')); } }
   prepare(sql: string) { return new SqlStatement(this.raw, sql); }
   async batch(statements: Statement[]) {
     this.raw.exec('BEGIN');
@@ -35,7 +36,10 @@ async function fixture(t: { after: (fn: () => void) => void }) {
   const service = new PracticeService(db, () => now);
   const { id: setId } = await service.saveSet({ name: 'Practice' });
   await service.importContent(String(setId), material, false);
-  const fresh = async () => (await service.dashboard(String(setId))).items[0];
+  // Always the same question: the first one of the first category.
+  const seeded = await service.dashboard(String(setId));
+  const firstId = seeded.items.find(item => item.group_id === seeded.groups[0].id)!.id;
+  const fresh = async () => (await service.dashboard(String(setId))).items.find(item => item.id === firstId)!;
   const record = async (mode: string, rating?: string, id = crypto.randomUUID()) => {
     const item = await fresh();
     return service.record({ itemId: item.id, revision: item.revision, day: studyDay(now), mode, rating, id });
@@ -75,14 +79,14 @@ test('escaped reserved markers survive inside outlines; malformed markers have l
   assert.ok(parseImport('Q: X').errors.length);
   assert.equal(normalized(' e\u0301\n  A '), 'é A');
 });
-test('imports are all-or-nothing, deduplicated, and preserve history and existing outlines', async t => {
+test('re-imports update matched questions, keep history, and bad input changes nothing', async t => {
   const { service, setId, record, fresh } = await fixture(t);
   await record('rate', 'fluent');
   const original = await fresh(), before = await service.history(original.id);
   const retry = await service.importContent(setId, material.replace('名前と現在の立場', 'changed'), false);
-  assert.equal(retry.added, 0); assert.equal(retry.skipped, 3); assert.equal(retry.changed, 1);
+  assert.equal(retry.added, 0); assert.equal(retry.updated, 1); assert.equal(retry.unchanged, 2);
   assert.deepEqual(await service.history(original.id), before);
-  assert.equal((await fresh()).outline, original.outline);
+  assert.equal((await fresh()).outline, 'changed\n\n- 経験\n  詳細をそのまま保持。');
   const invalid = await service.importContent(setId, '# New\nQ: valid\n# Invalid', false);
   assert.ok(invalid.errors.length); assert.equal((await service.dashboard(setId)).groups.length, 2);
 });
@@ -111,7 +115,7 @@ test('checking then rating is one attempt; again adds an unrated attempt without
   item = await fresh(); assert.equal(item.today_count, 2); assert.equal(item.latest_rating, null); assert.equal(item.current_rating, 'shaky');
   await record('rate', 'unknown');
   const history = await service.history(item.id); assert.equal(history[0].rating, 'unknown'); assert.equal(history[1].rating, 'shaky');
-  assert.equal(statistics([await fresh()]).attempts, 2);
+  assert.equal((await fresh()).today_count, 2);
 });
 test('undo changes only its target attempt; delete and restore recalculate mastery', async t => {
   const { service, fresh, record } = await fixture(t);
@@ -199,7 +203,7 @@ test('whole-history counters and positive progress derive from valid attempts, i
   }
   let item = await fresh();
   assert.equal(item.total_count, 11); assert.equal(item.fluent_count, 4); assert.equal(item.shaky_count, 2); assert.equal(item.unknown_count, 5);
-  assert.deepEqual(fluentProgress(item), { score: 40, remaining: 6, status: 'learning' });
+  assert.deepEqual(fluentProgress(item), { score: 80, filled: 4, remaining: 1, status: 'learning' });
   await record('check'); assert.equal((await fresh()).total_count, 11);
   await record('again'); item = await fresh();
   assert.equal(item.total_count, 12); assert.equal(item.fluent_count, 4);
@@ -211,57 +215,52 @@ test('whole-history counters and positive progress derive from valid attempts, i
 test('rating corrections, undo, deletion and restoration recalculate points without duplicate rewards', async t => {
   const { fresh, record, service } = await fixture(t);
   await record('check'); await record('rate', 'fluent'); await record('rate', 'fluent');
-  let item = await fresh(); assert.equal(item.fluent_count, 1); assert.equal(fluentProgress(item).score, 10);
+  let item = await fresh(); assert.equal(item.fluent_count, 1); assert.equal(fluentProgress(item).score, 20);
   const { undo } = await record('rate', 'unknown'); assert.ok(undo);
   assert.equal(fluentProgress(await fresh()).score, 0);
   await service.changeAttempt(undo); item = await fresh();
-  assert.equal(fluentProgress(item).score, 10); assert.equal(item.total_count, 1);
+  assert.equal(fluentProgress(item).score, 20); assert.equal(item.total_count, 1);
   const attempt = (await service.history(item.id))[0];
   const deleted = await service.changeAttempt({ itemId: item.id, attemptId: attempt.id, revision: item.revision, deleted: 1 });
   assert.equal(fluentProgress(await fresh()).score, 0);
-  await service.changeAttempt(deleted.undo); assert.equal(fluentProgress(await fresh()).score, 10);
+  await service.changeAttempt(deleted.undo); assert.equal(fluentProgress(await fresh()).score, 20);
 });
 
 test('points cap at 100; later failed attempts preserve points and change status to review', async t => {
   const { fresh, record } = await fixture(t);
-  for (let index = 0; index < 11; index++) { if (index) await record('again'); await record('rate', 'fluent'); }
-  assert.deepEqual(fluentProgress(await fresh()), { score: 100, remaining: 0, status: 'passed' });
+  for (let index = 0; index < 6; index++) { if (index) await record('again'); await record('rate', 'fluent'); }
+  assert.deepEqual(fluentProgress(await fresh()), { score: 100, filled: 5, remaining: 0, status: 'passed' });
   await record('again'); await record('rate', 'unknown');
-  assert.deepEqual(fluentProgress(await fresh()), { score: 100, remaining: 0, status: 'review' });
+  assert.deepEqual(fluentProgress(await fresh()), { score: 100, filled: 5, remaining: 0, status: 'review' });
   await record('rate', 'shaky'); assert.equal(fluentProgress(await fresh()).score, 100);
   await record('rate', 'fluent'); assert.equal(fluentProgress(await fresh()).status, 'passed');
 });
 
-test('rounds prioritize ratings across categories and shuffle within every tier without mutating the bank', async t => {
-  const { fresh } = await fixture(t), base = await fresh();
-  const create = (id: string, rating: Rating | null): PracticeItem => ({ ...base, id, group_id: id, current_rating: rating });
-  const bank = [create('f1', 'fluent'), create('u1', 'unknown'), create('s1', 'shaky'), create('n1', null),
-    create('u2', 'unknown'), create('s2', 'shaky'), create('n2', null), create('f2', 'fluent')];
-  const original = bank.map(item => item.id);
-  const round = startPracticeRound(bank, 'set', '2026-11-27', () => 0);
-  const second = startPracticeRound(bank, 'set', '2026-11-27', () => .999);
-  const ordered = orderedPracticeItems(bank, round);
-  assert.deepEqual(ordered.map(item => practicePriority(item.current_rating)), [0, 0, 1, 1, 2, 2, 3, 3]);
-  assert.notDeepEqual(round.order, second.order);
-  assert.equal(new Set(round.order).size, bank.length); assert.deepEqual(bank.map(item => item.id), original);
-  assert.deepEqual(orderedPracticeItems(bank, null).map(item => item.id), original);
+test('focus queues prioritize weak ratings when shuffled, keep bank order otherwise, and reorder only what is ahead', () => {
+  const make = (id: string, current_rating: Rating | null) => ({ id, current_rating }) as PracticeItem;
+  const bank = [make('f1', 'fluent'), make('u1', 'unknown'), make('s1', 'shaky'), make('n1', null), make('u2', 'unknown'), make('f2', 'fluent')];
+  const ids = bank.map(item => item.id);
+  assert.deepEqual(practiceQueue(bank, false), ids);
+  const shuffled = practiceQueue(bank, true, () => 0);
+  assert.deepEqual(shuffled.map(id => practicePriority(bank.find(item => item.id === id)!.current_rating)), [0, 0, 1, 2, 3, 3]);
+  assert.notDeepEqual(shuffled, practiceQueue(bank, true, () => .999));
+  assert.deepEqual(bank.map(item => item.id), ids);
+  const reordered = reorderQueue(shuffled, 1, bank, false);
+  assert.deepEqual(reordered.slice(0, 2), shuffled.slice(0, 2));
+  assert.deepEqual(reordered.slice(2), ids.filter(id => !shuffled.slice(0, 2).includes(id)));
 });
 
-test('a round stays stable across refreshes; only rated items move behind remaining items and undo restores place', async t => {
-  const { fresh } = await fixture(t), base = await fresh();
-  const bank = ['a', 'b', 'c'].map(id => ({ ...base, id, current_rating: 'unknown' as const }));
-  const round = startPracticeRound(bank, 'set', '2026-11-27', () => .999);
-  const changed = bank.map(item => item.id === 'a' ? { ...item, current_rating: 'fluent' as const } : item);
-  const refreshed = refreshPracticeRound(round, changed, 'set', round.day);
-  assert.deepEqual(refreshed.order, round.order);
-  const completed = { ...refreshed, completed: ['a'] };
-  assert.deepEqual(orderedPracticeItems(changed, completed).map(item => item.id), ['b', 'c', 'a']);
-  assert.deepEqual(orderedPracticeItems(changed, { ...completed, completed: [] }).map(item => item.id), round.order);
-  const expanded = refreshPracticeRound(completed, [...changed, { ...base, id: 'new' }], 'set', round.day);
-  assert.deepEqual(expanded.order, ['a', 'b', 'c', 'new']);
-  assert.deepEqual(refreshPracticeRound(completed, changed.slice(1), 'set', round.day).completed, []);
-  assert.deepEqual(refreshPracticeRound(completed, changed, 'other', round.day).completed, []);
-  assert.deepEqual(refreshPracticeRound(completed, changed, 'set', '2026-11-28').completed, []);
+test('list filters combine category, status and search over codes and scripts', () => {
+  const make = (id: string, group_id: string, starred: number, fluent_count: number) => ({ id, group_id, starred, fluent_count, code: id.toUpperCase(), question_number: 7, prompt: 'p', outline: '', script: id === 'b' ? 'spoken draft' : '' }) as PracticeItem;
+  const bank = [make('a', 'x', 1, 5), make('b', 'x', 0, 4), make('c', 'y', 1, 0)];
+  const ids = (...args: [string, 'all' | 'starred' | 'unfinished', string]) => filterItems(bank, ...args).map(item => item.id);
+  assert.deepEqual(ids('x', 'all', ''), ['a', 'b']);
+  assert.deepEqual(ids('', 'starred', ''), ['a', 'c']);
+  assert.deepEqual(ids('', 'unfinished', ''), ['b', 'c']);
+  assert.deepEqual(ids('', 'all', 'SPOKEN'), ['b']);
+  assert.deepEqual(ids('', 'all', 'q0007'), ['a', 'b', 'c']);
+  assert.equal(displayCode({ code: '', question_number: 7 }), 'Q0007');
+  assert.equal(displayCode({ code: 'S1-01', question_number: 7 }), 'S1-01');
 });
 
 test('question numbers backfill old data without changing UUIDs/history and remain stable after migration retries', async t => {
@@ -324,7 +323,7 @@ test('export includes archived content, deleted/unrated history, Unicode notes a
   assert.equal(snapshot.attempts.find(value => value.id === history[0].id)?.deleted, 1);
   assert.ok(output.includes(`#### ${questionCode(snapshot.items.find(item => item.id === current.id)!)}（已归档）`));
   assert.ok(output.includes('统计：共练 2 次；流畅 1 次；卡顿 0 次；不会 0 次；未评级 1 次。'));
-  assert.ok(output.includes('流畅进度 10/100'));
+  assert.ok(output.includes('流畅进度 20/100'));
   assert.ok(output.includes('另有 1 条已删除记录'));
   assert.ok(output.includes(JSON.stringify(note)));
   assert.ok(output.includes('"study_day"')); assert.ok(output.includes('"sequence"')); assert.ok(output.includes('"revision"'));
@@ -353,38 +352,6 @@ test('export scopes are isolated, empty exports work, and Markdown fences preser
   assert.ok(exportMarkdown(await service.exportSnapshot(empty)).includes('0 道题'));
 });
 
-test('quick round only uses starred questions and keeps that scope', () => {
-  const make = (id: string, starred: number, today_count = 0) => ({ id, starred, today_count, current_rating: null }) as unknown as PracticeItem;
-  const bank = [make('a', 1), make('b', 0), make('c', 1)];
-  const round = startPracticeRound(bank, 'set', '2026-11-30', () => 0, 'starred');
-  assert.deepEqual([...round.order].sort(), ['a', 'c']);
-  assert.deepEqual(orderedPracticeItems(bank, round).map(item => item.id).sort(), ['a', 'c']);
-  const added = refreshPracticeRound(round, [...bank, make('d', 1), make('e', 0)], 'set', '2026-11-30');
-  assert.deepEqual(added.order.slice(-1), ['d']);
-  assert.equal(added.scope, 'starred');
-  assert.equal(refreshPracticeRound(round, bank, 'set', '2026-12-01').scope, 'starred');
-  assert.equal(startPracticeRound(bank, 'set', '2026-11-30').order.length, 3);
-});
-
-test('completed passes is the lowest attempt count today', () => {
-  const make = (today_count: number) => ({ today_count }) as PracticeItem;
-  assert.equal(completedPasses([]), 0);
-  assert.equal(completedPasses([make(2), make(1), make(3)]), 1);
-  assert.equal(completedPasses([make(2), make(0)]), 0);
-});
-
-test('rounds keep bank order when shuffle is off', () => {
-  const make = (id: string, starred: number, current_rating: Rating | null) => ({ id, starred, current_rating, today_count: 0 }) as unknown as PracticeItem;
-  const bank = [make('a', 1, 'fluent'), make('b', 0, 'unknown'), make('c', 1, null), make('d', 1, 'unknown')];
-  const all = startPracticeRound(bank, 'set', '2026-11-30', () => 0, 'all', false);
-  assert.deepEqual(all.order, ['a', 'b', 'c', 'd']);
-  assert.equal(all.shuffle, false);
-  assert.deepEqual(startPracticeRound(bank, 'set', '2026-11-30', () => 0, 'starred', false).order, ['a', 'c', 'd']);
-  const nextDay = refreshPracticeRound(all, bank, 'set', '2026-12-01');
-  assert.deepEqual(nextDay.order, ['a', 'b', 'c', 'd']);
-  assert.equal(nextDay.shuffle, false);
-});
-
 test('dashboard and export can combine several selected practice sets', async t => {
   const db = new TestDatabase(); t.after(() => db.raw.close());
   const service = new PracticeService(db, () => new Date('2026-11-30T12:00:00+09:00'));
@@ -408,4 +375,219 @@ test('dashboard and export can combine several selected practice sets', async t 
   assert.equal(exported.sets.length, 2);
   assert.equal(exported.items.length, 3);
   assert.equal((await service.exportSnapshot(String(second))).items.length, 1);
+});
+
+test('upgrade migration keeps existing questions, numbers and attempts and adds empty fields', async t => {
+  const db = new TestDatabase(true, false); t.after(() => db.raw.close());
+  db.raw.exec(`INSERT INTO practice_sets VALUES ('s','Old','2026-01-01');
+    INSERT INTO practice_groups (id,set_id,name,name_key) VALUES ('g','s','G','G');
+    INSERT INTO practice_items (id,group_id,prompt,prompt_key,outline,starred) VALUES ('a','g','A','A','kept',1);
+    INSERT INTO practice_attempts (id,item_id,rating,study_day,created_at,deleted) VALUES ('h','a','fluent','2026-11-27','2026-11-27T03:00:00Z',1);`);
+  const item = db.raw.prepare('SELECT * FROM practice_items').get()!, history = db.raw.prepare('SELECT * FROM practice_attempts').all();
+  db.raw.exec(readFileSync(new URL('../migrations/0018_practice_upgrade.sql', import.meta.url), 'utf8'));
+  assert.deepEqual({ ...db.raw.prepare('SELECT * FROM practice_items').get()! }, { ...item, code: '', script: '', reference_url: '' });
+  assert.deepEqual(db.raw.prepare('SELECT * FROM practice_attempts').all(), history);
+  const dashboard = await new PracticeService(db).dashboard();
+  assert.equal(dashboard.items[0].question_number, 1); assert.equal(dashboard.dailyGoal, 5);
+});
+
+test('import parses ids, codes, links and scripts from Markdown and JSON, with escapes', () => {
+  const parsed = parseImport('# A\nQ: One\nID: Q0001\nCODE: A01\nURL: https://example.com/d#x\nA:\nOutline\nURL: stays text\n\\S:\nS:\nScript\n\\A:');
+  assert.deepEqual(parsed.errors, []);
+  const item = parsed.groups[0].items[0];
+  assert.deepEqual([item.ref, item.code, item.reference_url, item.outline, item.script], ['Q0001', 'A01', 'https://example.com/d#x', 'Outline\nURL: stays text\nS:', 'Script\nA:']);
+  const json = parseImport(JSON.stringify([{ category: 'A', question: 'One', question_number: 1, code: 'A01', script: 'Script' }]));
+  assert.deepEqual(json.errors, []); assert.equal(json.groups[0].items[0].ref, 'Q0001');
+  for (const bad of ['[{"category":"A"}]', '[{"category":"A","question":"q","extra":1}]', '{bad', '# A\nQ: x\nURL: javascript:alert(1)', '# A\nQ: x\nS:\nA:', '# A\nQ: x\nCODE: 1\nCODE: 2'])
+    assert.ok(parseImport(bad).errors.length, bad);
+});
+
+test('upsert matches by number, code, then text; keeps omitted fields and history; archives before and after', async t => {
+  const { service, setId, record, fresh } = await fixture(t);
+  await record('rate', 'fluent');
+  const original = await fresh(), history = await service.history(original.id);
+  const first = await service.importContent(setId, `# 面接\nQ: ${original.prompt}\nCODE: A01\nS:\ndraft`, false);
+  assert.deepEqual([first.added, first.updated, first.unchanged], [0, 1, 0]);
+  let item = await fresh();
+  assert.equal(item.outline, original.outline); assert.equal(item.code, 'A01'); assert.equal(item.script, 'draft');
+  // The code finds the question even after its text and category change.
+  const preview = await service.importContent(setId, '# 移動先\nQ: 新しい質問\nCODE: A01\n# 技術\nQ: 追加', true);
+  assert.deepEqual([preview.added, preview.updated, preview.imported], [1, 1, false]);
+  assert.equal((await service.imports()).length, 2);
+  await service.importContent(setId, '# 移動先\nQ: 新しい質問\nCODE: A01\n# 技術\nQ: 追加', false);
+  const moved = (await service.dashboard(setId)).items.find(value => value.id === original.id)!;
+  assert.equal(moved.prompt, '新しい質問'); assert.equal(moved.question_number, original.question_number); assert.equal(moved.script, 'draft'); assert.equal(moved.fluent_count, 1);
+  assert.deepEqual(await service.history(original.id), history);
+  const byNumber = await service.importContent(setId, `# 移動先\nQ: 番号で更新\nID: ${questionCode(original)}`, false);
+  assert.equal(byNumber.updated, 1);
+  const records = await service.imports();
+  assert.deepEqual(records.map(value => [value.added, value.updated]), [[0, 1], [1, 1], [0, 1], [3, 0]]);
+  const changes = await service.importChanges(records[1].id);
+  assert.deepEqual(changes[0].before, { prompt: original.prompt, group: '面接' });
+  assert.deepEqual(changes[0].after, { prompt: '新しい質問', group: '移動先' });
+  assert.equal(changes[1].kind, 'added'); assert.ok(changes[1].question_number);
+  // Repeating an import changes nothing and records nothing.
+  const again = await service.importContent(setId, `# 移動先\nQ: 番号で更新\nID: ${original.id}`, false);
+  assert.deepEqual([again.updated, again.unchanged], [0, 1]); assert.equal((await service.imports()).length, 4);
+});
+
+test('unsafe upserts are rejected whole, including a question changed during the import', async t => {
+  const { db, service, setId, fresh } = await fixture(t);
+  const item = await fresh(), before = (await service.dashboard(setId)).items;
+  for (const source of ['# 面接\nQ: x\nID: Q9999', `# 面接\nQ: 質問はありますか？\nID: ${questionCode(item)}`, '# 面接\nQ: n1\nCODE: Z\nQ: n2\nCODE: Z'])
+    assert.ok((await service.importContent(setId, source, false)).errors.length, source);
+  await service.saveItem({ id: item.id, revision: item.revision, groupId: item.group_id, prompt: item.prompt, outline: item.outline, archived: true });
+  assert.ok((await service.importContent(setId, `# 面接\nQ: ${item.prompt}\nA:\nother`, false)).errors.length);
+  await service.saveItem({ id: item.id, revision: item.revision + 1, groupId: item.group_id, prompt: item.prompt, outline: item.outline, archived: false });
+  const batch = db.batch.bind(db);
+  db.batch = async statements => { db.raw.prepare('UPDATE practice_items SET revision=revision+1 WHERE id=?').run(item.id); return batch(statements); };
+  await assert.rejects(service.importContent(setId, `# New\nQ: added\n# 面接\nQ: ${item.prompt}\nA:\nother`, false), (error: unknown) => error instanceof PracticeError && error.status === 409);
+  const after = await service.dashboard(setId);
+  assert.equal(after.items.length, before.length); assert.equal(after.groups.length, 2); assert.equal((await fresh()).outline, item.outline); assert.equal((await service.imports()).length, 1);
+});
+
+test('focus practice creates one record per visit, corrects it on re-rating, and retries safely', async t => {
+  const { service, fresh } = await fixture(t);
+  const id = crypto.randomUUID(), day = '2026-11-27';
+  let item = await fresh();
+  const body = { itemId: item.id, revision: item.revision, day, id, rating: 'shaky', note: 'word' };
+  await service.practice(body); await service.practice(body);
+  item = await fresh(); assert.equal(item.today_count, 1);
+  await service.practice({ ...body, revision: item.revision, rating: 'fluent' });
+  await assert.rejects(service.practice({ ...body, rating: 'unknown' }));
+  item = await fresh(); assert.equal(item.today_count, 1); assert.equal(item.current_rating, 'fluent');
+  assert.equal((await service.history(item.id))[0].note, 'word');
+  await service.practice({ ...body, id: crypto.randomUUID(), revision: item.revision });
+  assert.equal((await fresh()).today_count, 2);
+});
+
+test('daily goal, batch changes and item links are validated', async t => {
+  const { service, setId, fresh } = await fixture(t);
+  await service.saveGoal({ goal: 8 }); assert.equal((await service.dashboard(setId)).dailyGoal, 8);
+  await assert.rejects(service.saveGoal({ goal: 0 }));
+  const items = (await service.dashboard(setId)).items.map(item => ({ id: item.id, revision: item.revision }));
+  await assert.rejects(service.bulk({ items: [items[0], { ...items[1], revision: 9 }], starred: true }));
+  assert.equal((await fresh()).starred, 0);
+  await service.bulk({ items, starred: true });
+  assert.ok((await service.dashboard(setId)).items.every(item => item.starred === 1));
+  const item = await fresh(), body = { id: item.id, groupId: item.group_id, prompt: item.prompt, outline: item.outline };
+  await assert.rejects(service.saveItem({ ...body, revision: item.revision, reference_url: 'javascript:alert(1)' }));
+  await service.saveItem({ ...body, revision: item.revision, code: 'A01', script: 's', reference_url: 'https://example.com' });
+  await service.saveItem({ ...body, revision: item.revision + 1 });
+  assert.equal((await fresh()).script, 's'); assert.equal((await fresh()).code, 'A01');
+});
+
+
+test('inline fields enforce all server limits and allow clearing optional content', () => {
+  for (const field of Object.keys(fieldLimits) as (keyof typeof fieldLimits)[]) {
+    const value = field === 'reference_url' ? 'https://example.com/' + 'a'.repeat(fieldLimits[field] - 'https://example.com/'.length) : 'a'.repeat(fieldLimits[field]);
+    assert.doesNotThrow(() => validateField(field, value));
+    assert.throws(() => validateField(field, value + 'aa'));
+    if (field !== 'prompt') assert.doesNotThrow(() => validateField(field, ''));
+  }
+  assert.throws(() => validateField('prompt', '  '));
+  for (const url of ['javascript:alert(1)', 'data:text/html,hello', 'ftp://example.com', '/relative']) assert.throws(() => validateField('reference_url', url));
+  for (const url of ['http://example.com', 'https://example.com/path']) assert.doesNotThrow(() => validateField('reference_url', url));
+});
+
+test('inline item writes preserve other fields, attempt history and revision conflicts', async t => {
+  const { service, fresh, record, db } = await fixture(t);
+  await record('rate', 'fluent');
+  const original = await fresh();
+  await service.saveItem({ ...itemBody(original), code: 'EDIT-1', script: 'Original script', reference_url: 'https://example.com', starred: true, sortOrder: 7 });
+  const before = await fresh(), history = await service.history(before.id);
+  await service.saveItem({ ...itemBody(before), prompt: 'Updated in place' });
+  const after = await fresh();
+  assert.equal(after.prompt, 'Updated in place');
+  for (const field of ['id', 'question_number', 'group_id', 'outline', 'code', 'script', 'reference_url', 'starred', 'archived', 'sort_order', 'fluent_count', 'total_count'] as const) assert.equal(after[field], before[field], field);
+  assert.deepEqual(await service.history(after.id), history);
+  assert.equal(after.revision, before.revision + 1);
+  await assert.rejects(service.saveItem({ ...itemBody(before), script: 'Stale draft' }), /修改|更新|版本/);
+  assert.equal((await fresh()).script, 'Original script');
+  assert.equal(db.raw.prepare('SELECT COUNT(*) AS count FROM practice_attempts').get()!.count, 1);
+});
+
+
+test('0019 backfills the independent question type without altering existing content or history', async t => {
+  const db = new TestDatabase(true, false); t.after(() => db.raw.close());
+  db.raw.exec(readFileSync(new URL('../migrations/0018_practice_upgrade.sql', import.meta.url), 'utf8'));
+  db.raw.exec("INSERT INTO practice_sets(id,name,created_at) VALUES('sample-set','Sample','2026-12-01T00:00:00Z'); INSERT INTO practice_groups(id,set_id,name,name_key) VALUES('sample-group','sample-set','A. Sample','A. Sample'); INSERT INTO practice_items(id,group_id,prompt,prompt_key) VALUES('sample-item','sample-group','Fictional question','Fictional question'); INSERT INTO practice_attempts(id,item_id,rating,study_day,created_at) VALUES('sample-attempt','sample-item','fluent','2026-12-01','2026-12-01T00:00:00Z')");
+  const before = db.raw.prepare('SELECT * FROM practice_items').get(), history = db.raw.prepare('SELECT * FROM practice_attempts').all();
+  db.raw.exec(readFileSync(new URL('../migrations/0019_practice_question_type.sql', import.meta.url), 'utf8'));
+  assert.deepEqual({ ...db.raw.prepare('SELECT * FROM practice_items').get() }, { ...before, question_type: '' });
+  assert.deepEqual(db.raw.prepare('SELECT * FROM practice_attempts').all(), history);
+});
+
+test('question types save, retain omitted values, clear explicitly, search and export', async t => {
+  const { service, setId, fresh } = await fixture(t);
+  let item = await fresh();
+  await service.saveItem({ ...itemBody(item), question_type: '架空の分類型' }); item = await fresh();
+  assert.equal(item.question_type, '架空の分類型'); assert.equal(itemBody(item).question_type, item.question_type);
+  assert.equal(filterItems([item], '', 'all', '架空の分類型').length, 1);
+  const body: Record<string, unknown> = itemBody(item); delete body.question_type;
+  await service.saveItem(body); item = await fresh(); assert.equal(item.question_type, '架空の分類型');
+  const snapshot = await service.exportSnapshot(setId); assert.equal(snapshot.items.find(value => value.id === item.id)?.question_type, item.question_type);
+  assert.ok(exportMarkdown(snapshot).includes('架空の分類型'));
+  await assert.rejects(service.saveItem({ ...itemBody(item), question_type: 'x'.repeat(41) }));
+  assert.throws(() => validateField('question_type', 'x'.repeat(41)));
+  await service.saveItem({ ...itemBody(item), question_type: '' }); assert.equal((await fresh()).question_type, '');
+});
+
+test('Markdown TYPE and JSON question_type support escaping, limits and import archives', async t => {
+  const { service, setId, fresh } = await fixture(t); const item = await fresh();
+  const source = `# Fictional category\nQ: Fictional sample\nID: ${questionCode(item)}\nTYPE: 经历行动型\nA:\n\\TYPE: literal hint`;
+  const parsed = parseImport(source); assert.deepEqual(parsed.errors, []); assert.equal(parsed.groups[0].items[0].outline, 'TYPE: literal hint');
+  const preview = await service.importContent(setId, source, true); assert.equal(preview.changes[0].before?.question_type, ''); assert.equal(preview.changes[0].after.question_type, '经历行动型');
+  await service.importContent(setId, source, false); assert.equal((await fresh()).question_type, '经历行动型');
+  const records = await service.imports(); const changes = await service.importChanges(records[0].id);
+  assert.ok(changes.some(change => change.after.question_type === '经历行动型'));
+  const json = JSON.stringify([{ category: 'Fictional category', question: 'Fictional sample', question_type: '判断选择型' }]);
+  assert.equal(parseImport(json).groups[0].items[0].question_type, '判断选择型');
+  assert.ok(parseImport(source.replace('经历行动型', 'x'.repeat(41))).errors.length);
+});
+
+test('plain templates accept category declarations, optional headers, empty and multiline hints and TSV', () => {
+  const source = 'A. 示例大类甲\nF. 示例大类乙\n标号\n题目\n题目分类\n关键词提示（日语版）\n对应主干大类\nA01\nサンプルの質問です。\n经历行动型\nキーワード一 / キーワード二\n補足ヒント\nF02\n別の質問ですか。\n判断选择型';
+  const parsed = parseImport(source); assert.deepEqual(parsed.errors, []); assert.equal(parsed.count, 2);
+  assert.equal(parsed.groups[0].items[0].outline, 'キーワード一 / キーワード二\n補足ヒント'); assert.equal(parsed.groups[1].items[0].outline, '');
+  const reservedHint = parseImport('A. Fictional\nA01\nSample\n经历行动型\n# literal hint\nQ: literal hint'); assert.deepEqual(reservedHint.errors, []); assert.equal(reservedHint.groups[0].items[0].outline, '# literal hint\nQ: literal hint');
+  const tsv = parseImport('标号\t题目\t题目分类\t关键词提示\nS1-01\t架空の質問\t观点假设型\t\nS1-02\t別の架空質問\t质询压力型\tヒント');
+  assert.deepEqual(tsv.errors, []); assert.equal(tsv.count, 2); assert.equal(tsv.groups[0].prefix, 'S'); assert.equal(tsv.groups[0].items[1].outline, 'ヒント');
+});
+
+test('plain templates reject malformed records with source line numbers', () => {
+  assert.ok(parseImport('A. Sample\nA01\nSample question\nInvalid type').errors.some(error => error.line === 4));
+  assert.ok(parseImport('A01\nSample question').errors.some(error => error.line === 1));
+  assert.ok(parseImport('A01\tSample\t经历行动型').errors.some(error => error.line === 1));
+  assert.ok(parseImport('A. First\nA. Second\nA01\nSample\n经历行动型').errors.some(error => error.line === 2));
+});
+
+test('plain template planner resolves existing prefixes and applies normal name matching for declarations', async t => {
+  const { service, setId } = await fixture(t);
+  const { id: groupId } = await service.saveGroup({ setId, name: 'A. 示例大类甲' });
+  const source = 'A01\n架空の質問です。\n经历行动型\nヒント';
+  assert.deepEqual(parseImport(source).errors, []);
+  const preview = await service.importContent(setId, source, true); assert.deepEqual(preview.errors, []); assert.equal(preview.changes[0].after.group, 'A. 示例大类甲');
+  await service.importContent(setId, source, false);
+  let item = (await service.dashboard(setId)).items.find(value => value.code === 'A01')!; assert.equal(item.group_id, groupId);
+  const changed = source.replace('经历行动型', '判断选择型');
+  const update = await service.importContent(setId, changed, false); assert.equal(update.updated, 1);
+  item = (await service.dashboard(setId)).items.find(value => value.id === item.id)!; assert.equal(item.question_type, '判断选择型');
+  const named = await service.importContent(setId, 'A. 示例另一类\nA02\n別の架空質問\n观点假设型', false); assert.deepEqual(named.errors, []);
+  const dashboard = await service.dashboard(setId); assert.notEqual(dashboard.items.find(value => value.code === 'A02')?.group_id, groupId);
+  const missing = await service.importContent(setId, 'Z01\n架空質問\n经历行动型', true); assert.equal(missing.errors[0].line, 1);
+  const ambiguous = await service.importContent(setId, 'A03\n架空質問三\n经历行动型', true); assert.equal(ambiguous.errors[0].line, 1);
+});
+
+
+test('queued inline saves rebase unrelated fields and keep drafts safe after a conflicting field change', async t => {
+  const { fresh } = await fixture(t), original = await fresh();
+  const afterTitle = { ...original, prompt: 'Fictional revised question', revision: original.revision + 1 };
+  const outlineWrite = itemUpdateBody(original, afterTitle, { outline: 'Fictional hint' });
+  assert.equal(outlineWrite.revision, afterTitle.revision); assert.equal(outlineWrite.prompt, afterTitle.prompt); assert.equal(outlineWrite.outline, 'Fictional hint');
+  assert.throws(() => itemUpdateBody(original, afterTitle, { prompt: 'Draft question' }));
+  const afterType = { ...afterTitle, question_type: '架空分類型', revision: afterTitle.revision + 1 };
+  assert.equal(itemUpdateBody(original, afterType, { code: 'A01' }).question_type, '架空分類型');
+  assert.throws(() => itemUpdateBody(original, afterType, { question_type: '別の分類型' }));
+  assert.equal(itemUpdateBody(afterType, afterType, { group_id: 'fictional-group' }).groupId, 'fictional-group');
 });

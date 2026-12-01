@@ -1,5 +1,6 @@
-import { identifier, normalized, PracticeError, rating, revision, studyDay, text, type Attempt, type Dashboard, type PracticeGroup, type PracticeItem, type PracticeSet, type Undo } from './domain.ts';
+import { DEFAULT_DAILY_GOAL, identifier, MAX_SCRIPT, normalized, PracticeError, rating, referenceUrl, revision, studyDay, text, type Attempt, type Dashboard, type ImportChange, type ImportRecord, type PracticeGroup, type PracticeItem, type PracticeSet, type Undo } from './domain.ts';
 import { parseImport } from './import-format.ts';
+import { planImport } from './import-plan.ts';
 import type { PracticeExportSnapshot } from './export.ts';
 
 export type Statement = {
@@ -11,6 +12,17 @@ export type Statement = {
 export type PracticeDatabase = { prepare(sql: string): Statement; batch(statements: Statement[]): Promise<{ meta: { changes: number } }[]> };
 type Input = Record<string, unknown>;
 const conflict = () => new PracticeError('数据已在其他设备更新，请刷新后重试。', 409);
+function chunks(rows: unknown[], limit = 400_000) {
+  const result: string[] = [];
+  let current: string[] = [], size = 0;
+  for (const row of rows) {
+    const encoded = JSON.stringify(row), length = new TextEncoder().encode(encoded).length;
+    if (current.length && size + length > limit) { result.push(`[${current.join(',')}]`); current = []; size = 0; }
+    current.push(encoded); size += length;
+  }
+  if (current.length) result.push(`[${current.join(',')}]`);
+  return result;
+}
 
 export class PracticeService {
   db: PracticeDatabase;
@@ -43,7 +55,8 @@ export class PracticeService {
         SUM(CASE WHEN rating='unknown' THEN 1 ELSE 0 END) unknown_count
         FROM practice_attempts WHERE deleted=0 GROUP BY item_id) c ON c.item_id=i.id
       WHERE g.set_id IN (SELECT value FROM json_each(?)) ORDER BY i.sort_order,i.id`, day, day, day, selection).all<PracticeItem>()).results;
-    return { sets, setId, setIds, groups, items, day };
+    const goal = await this.sql("SELECT value FROM practice_settings WHERE key='daily_goal'").first<{ value: string }>();
+    return { sets, setId, setIds, groups, items, day, dailyGoal: Number(goal?.value) || DEFAULT_DAILY_GOAL };
   }
   async history(itemId: string) {
     await this.item(itemId);
@@ -58,7 +71,7 @@ export class PracticeService {
         FROM (SELECT * FROM practice_sets WHERE (? IS NULL OR id IN (SELECT value FROM json_each(?))) ORDER BY created_at,id)) sets_json,
       (SELECT json_group_array(json_object('id',id,'set_id',set_id,'name',name,'name_key',name_key,'sort_order',sort_order,'archived',archived))
         FROM (SELECT * FROM practice_groups WHERE (? IS NULL OR set_id IN (SELECT value FROM json_each(?))) ORDER BY set_id,sort_order,id)) groups_json,
-      (SELECT json_group_array(json_object('id',id,'question_number',question_number,'group_id',group_id,'prompt',prompt,'prompt_key',prompt_key,'outline',outline,'sort_order',sort_order,'starred',starred,'archived',archived,'revision',revision))
+      (SELECT json_group_array(json_object('id',id,'question_number',question_number,'group_id',group_id,'prompt',prompt,'prompt_key',prompt_key,'outline',outline,'question_type',question_type,'code',code,'script',script,'reference_url',reference_url,'sort_order',sort_order,'starred',starred,'archived',archived,'revision',revision))
         FROM (SELECT i.*,n.number question_number FROM practice_items i JOIN practice_question_numbers n ON n.item_id=i.id
           JOIN practice_groups g ON g.id=i.group_id WHERE (? IS NULL OR g.set_id IN (SELECT value FROM json_each(?))) ORDER BY n.number)) items_json,
       (SELECT json_group_array(json_object('id',id,'sequence',sequence,'item_id',item_id,'rating',rating,'note',note,'study_day',study_day,'created_at',created_at,'deleted',deleted))
@@ -113,51 +126,99 @@ export class PracticeService {
     if (group.archived) throw new PracticeError('请先恢复已归档分类。');
     const prompt = text(input.prompt, 4000), outline = text(input.outline ?? '', 200_000, false), key = normalized(prompt);
     if (await this.sql('SELECT id FROM practice_items WHERE group_id=? AND prompt_key=? AND id<>?', groupId, key, input.id ? identifier(input.id) : '').first()) throw new PracticeError('分类中已有相同题目（包含已归档题目）。');
-    if (input.id) {
-      const id = identifier(input.id), current = await this.item(id);
+    const current = input.id ? await this.item(identifier(input.id)) : null;
+    const questionType = input.question_type === undefined ? current?.question_type ?? '' : text(input.question_type, 40, false);
+    const code = input.code === undefined ? current?.code ?? '' : text(input.code, 40, false);
+    const script = input.script === undefined ? current?.script ?? '' : text(input.script, MAX_SCRIPT, false);
+    const link = input.reference_url === undefined ? current?.reference_url ?? '' : referenceUrl(input.reference_url);
+    if (code && code !== current?.code && await this.sql(`SELECT i.id FROM practice_items i JOIN practice_groups g ON g.id=i.group_id
+      WHERE g.set_id=? AND i.code=? AND i.id<>?`, group.set_id, code, current?.id ?? '').first()) throw new PracticeError('练习集中已有相同编号 code。');
+    if (current) {
+      const id = current.id;
       if ((await this.group(current.group_id)).set_id !== group.set_id) throw new PracticeError('不能移到其他练习集。');
-      const result = await this.sql('UPDATE practice_items SET group_id=?,prompt=?,prompt_key=?,outline=?,starred=?,archived=?,sort_order=?,revision=revision+1 WHERE id=? AND revision=?',
-        groupId, prompt, key, outline, input.starred === true ? 1 : 0, input.archived === true ? 1 : 0,
+      const result = await this.sql('UPDATE practice_items SET group_id=?,prompt=?,prompt_key=?,outline=?,question_type=?,code=?,script=?,reference_url=?,starred=?,archived=?,sort_order=?,revision=revision+1 WHERE id=? AND revision=?',
+        groupId, prompt, key, outline, questionType, code, script, link, input.starred === true ? 1 : 0, input.archived === true ? 1 : 0,
         input.sortOrder === undefined ? current.sort_order : revision(input.sortOrder), id, revision(input.revision)).run();
       if (!result.meta.changes) throw conflict();
       return { id };
     }
     const id = crypto.randomUUID();
-    await this.sql('INSERT INTO practice_items (id,group_id,prompt,prompt_key,outline,sort_order) SELECT ?,?,?,?,?,COALESCE(MAX(sort_order),-1)+1 FROM practice_items WHERE group_id=?', id, groupId, prompt, key, outline, groupId).run();
+    await this.sql('INSERT INTO practice_items (id,group_id,prompt,prompt_key,outline,question_type,code,script,reference_url,sort_order) SELECT ?,?,?,?,?,?,?,?,?,COALESCE(MAX(sort_order),-1)+1 FROM practice_items WHERE group_id=?', id, groupId, prompt, key, outline, questionType, code, script, link, groupId).run();
     return { id };
   }
   async importContent(setId: string, source: string, preview: boolean) {
     const parsed = parseImport(source);
-    if (parsed.errors.length) return { ...parsed, imported: false };
-    const existing = await this.dashboard(setId);
-    const archived = parsed.groups.filter(group => existing.groups.some(current => normalized(current.name) === normalized(group.name) && current.archived));
-    // Imported archived categories require an explicit restore in management first.
-    for (const group of archived) parsed.errors.push({ line: group.line, message: '同名分类已归档，请在管理中明确恢复后再导入。' });
-    let added = 0, skipped = 0, changed = 0;
-    const groups = parsed.groups.map((group, index) => {
-      const current = existing.groups.find(current => normalized(current.name) === normalized(group.name));
-      const sort = Math.max(-1, ...existing.groups.map(value => value.sort_order)) + 1 + index;
-      return { id: current?.id ?? crypto.randomUUID(), name: group.name, key: normalized(group.name), sort };
-    });
-    const items = parsed.groups.flatMap((group, index) => group.items.map((question, order) => {
-      const target = groups[index];
-      const duplicate = existing.items.find(item => item.group_id === target.id && normalized(item.prompt) === normalized(question.prompt));
-      if (duplicate) { skipped++; if (duplicate.outline !== question.outline) changed++; } else added++;
-      return { id: crypto.randomUUID(), groupKey: target.key, prompt: question.prompt, key: normalized(question.prompt), outline: question.outline,
-        sort: Math.max(-1, ...existing.items.filter(item => item.group_id === target.id).map(item => item.sort_order)) + 1 + order };
-    }));
-    if (preview || parsed.errors.length) return { ...parsed, added, skipped, changed, imported: false };
-    const result = await this.db.batch([
+    if (parsed.errors.length) return { errors: parsed.errors, count: parsed.count, added: 0, updated: 0, unchanged: 0, changes: [] as ImportChange[], imported: false };
+    const plan = planImport(parsed, await this.dashboard(setId));
+    const { added, updated, unchanged, changes, errors } = plan;
+    const summary = { errors, count: parsed.count, added, updated, unchanged, changes };
+    if (preview || errors.length || !changes.length) return { ...summary, imported: !preview && !errors.length };
+    const importId = crypto.randomUUID();
+    const updates = plan.writes.filter(write => write.revision !== null), inserts = plan.writes.filter(write => write.revision === null);
+    const expected = JSON.stringify(updates.map(write => ({ id: write.id, revision: write.revision })));
+    const statements = [
+      // A NULL count breaks the NOT NULL constraint, so a question changed since it was read rolls the whole import back.
+      this.sql(`INSERT INTO practice_imports (id,set_id,created_at,added,updated,unchanged)
+        SELECT ?,?,?,?,CASE WHEN (SELECT COUNT(*) FROM json_each(?) j JOIN practice_items i
+          ON i.id=json_extract(j.value,'$.id') AND i.revision=json_extract(j.value,'$.revision'))=? THEN ? ELSE NULL END,?`,
+        importId, setId, this.clock().toISOString(), added, expected, updates.length, updated, unchanged),
       this.sql(`INSERT INTO practice_groups (id,set_id,name,name_key,sort_order)
-        SELECT json_extract(value,'$.id'),?,json_extract(value,'$.name'),json_extract(value,'$.key'),json_extract(value,'$.sort')
-        FROM json_each(?) WHERE 1
-        ON CONFLICT(set_id,name_key) DO UPDATE SET archived=CASE WHEN practice_groups.archived=1 THEN NULL ELSE 0 END`, setId, JSON.stringify(groups)),
-      this.sql(`INSERT INTO practice_items (id,group_id,prompt,prompt_key,outline,sort_order)
-        SELECT json_extract(j.value,'$.id'),g.id,json_extract(j.value,'$.prompt'),json_extract(j.value,'$.key'),json_extract(j.value,'$.outline'),json_extract(j.value,'$.sort')
-        FROM json_each(?) j JOIN practice_groups g ON g.set_id=? AND g.name_key=json_extract(j.value,'$.groupKey') WHERE 1
-        ON CONFLICT(group_id,prompt_key) DO NOTHING`, JSON.stringify(items), setId),
-    ]);
-    return { imported: true, added: result[1].meta.changes, skipped: parsed.count - result[1].meta.changes, changed, errors: [] };
+        SELECT json_extract(value,'$.id'),?,json_extract(value,'$.name'),json_extract(value,'$.key'),json_extract(value,'$.sort') FROM json_each(?)`,
+        setId, JSON.stringify(plan.newGroups)),
+    ];
+    // Chunks keep every bound value well inside the D1 per-value size limit.
+    for (const chunk of chunks(updates)) statements.push(this.sql(`UPDATE practice_items SET
+        group_id=json_extract(j.value,'$.group_id'),prompt=json_extract(j.value,'$.prompt'),prompt_key=json_extract(j.value,'$.prompt_key'),
+        outline=json_extract(j.value,'$.outline'),question_type=json_extract(j.value,'$.question_type'),code=json_extract(j.value,'$.code'),script=json_extract(j.value,'$.script'),
+        reference_url=json_extract(j.value,'$.reference_url'),sort_order=json_extract(j.value,'$.sort'),revision=practice_items.revision+1
+      FROM json_each(?) j WHERE practice_items.id=json_extract(j.value,'$.id')`, chunk));
+    for (const chunk of chunks(inserts)) statements.push(this.sql(`INSERT INTO practice_items (id,group_id,prompt,prompt_key,outline,question_type,code,script,reference_url,sort_order)
+      SELECT json_extract(value,'$.id'),json_extract(value,'$.group_id'),json_extract(value,'$.prompt'),json_extract(value,'$.prompt_key'),
+        json_extract(value,'$.outline'),json_extract(value,'$.question_type'),json_extract(value,'$.code'),json_extract(value,'$.script'),json_extract(value,'$.reference_url'),json_extract(value,'$.sort')
+      FROM json_each(?) ORDER BY key`, chunk));
+    for (const chunk of chunks(plan.archive)) statements.push(this.sql(`INSERT INTO practice_import_changes (import_id,position,item_id,kind,before_json,after_json)
+      SELECT ?,json_extract(value,'$.position'),json_extract(value,'$.item_id'),json_extract(value,'$.kind'),json_extract(value,'$.before'),json_extract(value,'$.after')
+      FROM json_each(?)`, importId, chunk));
+    try { await this.db.batch(statements); }
+    catch (error) {
+      if (error instanceof Error && /constraint/i.test(error.message)) throw conflict();
+      throw error;
+    }
+    return { ...summary, imported: true };
+  }
+  async imports() {
+    return (await this.sql(`SELECT p.*,s.name set_name FROM practice_imports p JOIN practice_sets s ON s.id=p.set_id
+      ORDER BY p.created_at DESC,p.rowid DESC LIMIT 100`).all<ImportRecord>()).results;
+  }
+  async importChanges(importId: string): Promise<ImportChange[]> {
+    const rows = (await this.sql(`SELECT c.kind,c.item_id,c.before_json,c.after_json,n.number question_number FROM practice_import_changes c
+      LEFT JOIN practice_question_numbers n ON n.item_id=c.item_id WHERE c.import_id=? ORDER BY c.position`, importId)
+      .all<{ kind: ImportChange['kind']; item_id: string; before_json: string | null; after_json: string; question_number: number | null }>()).results;
+    if (!rows.length) throw new PracticeError('找不到导入记录。', 404);
+    return rows.map(row => ({ kind: row.kind, item_id: row.item_id, question_number: row.question_number,
+      before: row.before_json ? JSON.parse(row.before_json) : null, after: JSON.parse(row.after_json) }));
+  }
+  async saveGoal(input: Input) {
+    const goal = revision(input.goal);
+    if (goal < 1 || goal > 500) throw new PracticeError('每日目标需为 1–500 题。');
+    await this.sql("INSERT INTO practice_settings (key,value) VALUES ('daily_goal',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", String(goal)).run();
+    return {};
+  }
+  /** Batch management: star or archive several questions at once; any stale revision cancels all of them. */
+  async bulk(input: Input) {
+    const entries = Array.isArray(input.items) ? input.items as Input[] : [];
+    if (!entries.length || entries.length > 1000) throw new PracticeError('请选择题目。');
+    const starred = typeof input.starred === 'boolean' ? Number(input.starred) : null;
+    const archived = typeof input.archived === 'boolean' ? Number(input.archived) : null;
+    if (starred === null && archived === null) throw new PracticeError('未知操作。');
+    const targets = JSON.stringify(entries.map(entry => ({ id: identifier(entry.id), revision: revision(entry.revision) })));
+    const result = await this.sql(`UPDATE practice_items SET starred=COALESCE(?,starred),archived=COALESCE(?,archived),revision=revision+1
+      WHERE id IN (SELECT json_extract(value,'$.id') FROM json_each(?))
+        AND (SELECT COUNT(*) FROM json_each(?) j JOIN practice_items i
+          ON i.id=json_extract(j.value,'$.id') AND i.revision=json_extract(j.value,'$.revision'))=?`,
+      starred, archived, targets, targets, entries.length).run();
+    if (!result.meta.changes) throw conflict();
+    return {};
   }
   private async commit(itemId: string, expected: number, statements: Statement[]) {
     const result = await this.db.batch([...statements,
@@ -186,6 +247,22 @@ export class PracticeService {
       SELECT ?,?,?,?,? WHERE (SELECT revision FROM practice_items WHERE id=?)=?`, id, itemId, targetRating, day, now.toISOString(), itemId, expected)]);
     return { undo: { itemId, attemptId: id, deleted: 1, revision: expected + 1 } };
   }
+  async practice(input: Input) {
+    const itemId = identifier(input.itemId), expected = revision(input.revision), id = identifier(input.id), now = this.clock(), day = studyDay(now);
+    const value = rating(input.rating), note = text(input.note ?? '', 20_000, false);
+    if (input.day !== day) throw new PracticeError('已过凌晨 4 点，请刷新后重新操作。', 409);
+    const current = await this.sql('SELECT * FROM practice_attempts WHERE id=?', id).first<Attempt>();
+    if (current && current.item_id !== itemId) throw conflict();
+    if (current && current.rating === value && current.note === note && !current.deleted) return {};
+    const item = await this.item(itemId);
+    if (item.archived || (await this.group(item.group_id)).archived) throw new PracticeError('请先恢复已归档题目或分类。');
+    if (item.revision !== expected) throw conflict();
+    await this.commit(itemId, expected, [current
+      ? this.sql('UPDATE practice_attempts SET rating=?,note=?,deleted=0 WHERE id=? AND (SELECT revision FROM practice_items WHERE id=?)=?', value, note, id, itemId, expected)
+      : this.sql(`INSERT INTO practice_attempts (id,item_id,rating,note,study_day,created_at)
+          SELECT ?,?,?,?,?,? WHERE (SELECT revision FROM practice_items WHERE id=?)=?`, id, itemId, value, note, day, now.toISOString(), itemId, expected)]);
+    return {};
+  }
   async changeAttempt(input: Input): Promise<{ undo: Undo }> {
     const id = identifier(input.attemptId), itemId = identifier(input.itemId), expected = revision(input.revision);
     const current = await this.sql('SELECT * FROM practice_attempts WHERE id=? AND item_id=?', id, itemId).first<Attempt>();
@@ -205,6 +282,9 @@ export class PracticeService {
       case 'import': return this.importContent(identifier(input.setId), text(input.source, 1_000_000), input.preview === true);
       case 'record': return this.record(input);
       case 'attempt': return this.changeAttempt(input);
+      case 'practice': return this.practice(input);
+      case 'bulk': return this.bulk(input);
+      case 'goal': return this.saveGoal(input);
       default: throw new PracticeError('未知操作。');
     }
   }
