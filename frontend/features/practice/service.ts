@@ -1,4 +1,4 @@
-import { DEFAULT_DAILY_GOAL, identifier, MAX_SCRIPT, normalized, PracticeError, rating, referenceUrl, revision, studyDay, text, type Attempt, type Dashboard, type ImportChange, type ImportRecord, type PracticeGroup, type PracticeItem, type PracticeSet, type Undo } from './domain.ts';
+import { DEFAULT_DAILY_GOAL, identifier, MAX_SCRIPT, normalized, PracticeError, rating, referenceUrl, revision, studyDay, text, type Attempt, type Dashboard, type ImportChange, type ImportRecord, type PracticeGroup, type PracticeItem, type PracticeSet, type PracticeTemplate, type Undo } from './domain.ts';
 import { parseImport } from './import-format.ts';
 import { planImport } from './import-plan.ts';
 import type { PracticeExportSnapshot } from './export.ts';
@@ -56,7 +56,8 @@ export class PracticeService {
         FROM practice_attempts WHERE deleted=0 GROUP BY item_id) c ON c.item_id=i.id
       WHERE g.set_id IN (SELECT value FROM json_each(?)) ORDER BY i.sort_order,i.id`, day, day, day, selection).all<PracticeItem>()).results;
     const goal = await this.sql("SELECT value FROM practice_settings WHERE key='daily_goal'").first<{ value: string }>();
-    return { sets, setId, setIds, groups, items, day, dailyGoal: Number(goal?.value) || DEFAULT_DAILY_GOAL };
+    const templates = (await this.sql('SELECT * FROM practice_templates ORDER BY created_at,id').all<PracticeTemplate>()).results;
+    return { templates, sets, setId, setIds, groups, items, day, dailyGoal: Number(goal?.value) || DEFAULT_DAILY_GOAL };
   }
   async history(itemId: string) {
     await this.item(itemId);
@@ -94,6 +95,26 @@ export class PracticeService {
     const group = await this.sql('SELECT * FROM practice_groups WHERE id=?', id).first<PracticeGroup>();
     if (!group) throw new PracticeError('找不到分类。', 404);
     return group;
+  }
+  async saveTemplate(input: Input) {
+    const id = identifier(input.id), now = this.clock().toISOString();
+    if (input.mode === 'create') {
+      const name = text(input.name, 100);
+      text(input.source, 10000);
+      // Keep the pasted text verbatim; the client's creation ID makes retries safe.
+      await this.sql('INSERT INTO practice_templates (id,name,source,created_at,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING', id, name, input.source, now, now).run();
+      const saved = await this.sql('SELECT * FROM practice_templates WHERE id=?', id).first<PracticeTemplate>();
+      if (saved?.name !== name || saved.source !== input.source) throw conflict();
+      return { id };
+    }
+    let result;
+    if (input.mode === 'rename') {
+      result = await this.sql('UPDATE practice_templates SET name=?,updated_at=? WHERE id=?', text(input.name, 100), now, id).run();
+    } else if (input.mode === 'archive' || input.mode === 'restore') {
+      result = await this.sql('UPDATE practice_templates SET archived=?,updated_at=? WHERE id=?', input.mode === 'archive' ? 1 : 0, now, id).run();
+    } else throw new PracticeError('未知操作。');
+    if (!result.meta.changes) throw new PracticeError('找不到模板。', 404);
+    return { id };
   }
   async saveSet(input: Input) {
     const name = text(input.name, 100);
@@ -276,6 +297,7 @@ export class PracticeService {
   }
   async execute(input: Input) {
     switch (input.action) {
+      case 'template': return this.saveTemplate(input);
       case 'set': return this.saveSet(input);
       case 'group': return this.saveGroup(input);
       case 'item': return this.saveItem(input);

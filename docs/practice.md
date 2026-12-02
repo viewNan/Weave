@@ -13,6 +13,30 @@ category order; only a focus practice session can be shuffled.
 
 ## Storage and release
 
+Apply `frontend/migrations/0021_practice_templates.sql` **before deploying** the
+custom practice template feature. It only adds `practice_templates`; existing
+tables and data are unchanged. Templates are global to this personal Console,
+independent of the selected practice sets, and sync through D1 across devices.
+Rows are never deleted: archive hides a template and restore brings it back.
+
+In the custom dialog, **存为模板** reveals a name input with 保存 / 取消. Click a
+saved name to load its original pasted text into the existing preview; small row
+buttons rename or archive it. Archived templates appear in a collapsed
+**已归档模板（N）** section with 恢复. Enter saves names unless an IME composition
+is active; template actions keep the dialog open and failures keep the drafts.
+The existing local `practice-custom` textarea draft remains a device-local
+convenience; saved templates live in D1, not localStorage.
+
+`POST /api/internal/practice` uses `action: 'template'`, a client-generated `id`,
+and `mode: 'create' | 'rename' | 'archive' | 'restore'`. Create requires a name
+(1–100 characters) and source (1–10,000 characters); whitespace-only values are
+rejected and the pasted source is stored verbatim. Reusing a creation ID with
+the same name/source is safe to retry; conflicting content is rejected. Rename
+only updates the name; archive/restore only change archived state (all update
+`updated_at`). Unknown IDs are errors. The dashboard includes active and archived
+templates for every set selection. Existing same-origin and deployment-level
+access protection applies. Practice export remains unchanged and omits templates.
+
 Apply `frontend/migrations/0013_practice.sql`, `0014_practice_question_numbers.sql`
 and `0018_practice_upgrade.sql` to the existing D1 database before releasing. 0018 only
 adds columns and tables; it must run once, before the new code is deployed. For local

@@ -21,7 +21,7 @@ class SqlStatement implements Statement {
 }
 class TestDatabase implements PracticeDatabase {
   raw = new DatabaseSync(':memory:');
-  constructor(numbers = true, upgrade = numbers) { this.raw.exec('PRAGMA foreign_keys=ON'); this.raw.exec(readFileSync(new URL('../migrations/0013_practice.sql', import.meta.url), 'utf8')); if (numbers) this.raw.exec(readFileSync(new URL('../migrations/0014_practice_question_numbers.sql', import.meta.url), 'utf8')); if (upgrade) { this.raw.exec(readFileSync(new URL('../migrations/0018_practice_upgrade.sql', import.meta.url), 'utf8')); this.raw.exec(readFileSync(new URL('../migrations/0019_practice_question_type.sql', import.meta.url), 'utf8')); } }
+  constructor(numbers = true, upgrade = numbers) { this.raw.exec('PRAGMA foreign_keys=ON'); this.raw.exec(readFileSync(new URL('../migrations/0021_practice_templates.sql', import.meta.url), 'utf8')); this.raw.exec(readFileSync(new URL('../migrations/0013_practice.sql', import.meta.url), 'utf8')); if (numbers) this.raw.exec(readFileSync(new URL('../migrations/0014_practice_question_numbers.sql', import.meta.url), 'utf8')); if (upgrade) { this.raw.exec(readFileSync(new URL('../migrations/0018_practice_upgrade.sql', import.meta.url), 'utf8')); this.raw.exec(readFileSync(new URL('../migrations/0019_practice_question_type.sql', import.meta.url), 'utf8')); } }
   prepare(sql: string) { return new SqlStatement(this.raw, sql); }
   async batch(statements: Statement[]) {
     this.raw.exec('BEGIN');
@@ -30,6 +30,70 @@ class TestDatabase implements PracticeDatabase {
   }
 }
 const material = '# 面接\nQ: 自己紹介をしてください。\nA:\n名前と現在の立場\n\n- 経験\n  詳細をそのまま保持。\n\nQ: 質問はありますか？\n\n# 技術\nQ: 研究の説明\n二行目\nA:\n「結果」：😀 Q: # 通常文字';
+test('templates persist globally, retry safely, and only rename or soft archive', async t => {
+  const { db, service, setId } = await fixture(t);
+  const id = crypto.randomUUID(), source = '  A01\r\n\n- Q0002  \n';
+  const create = { action: 'template', mode: 'create', id, name: '  Daily  ', source };
+  const before = await service.exportSnapshot();
+  await service.execute(create); await service.execute(create);
+  const first = (await service.dashboard(setId)).templates;
+  assert.equal(first.length, 1); assert.equal(first[0].source, source); assert.equal(first[0].name, 'Daily');
+  assert.equal(first[0].archived, 0); assert.equal(first[0].created_at, first[0].updated_at);
+  const other = await service.saveSet({ name: 'Other' });
+  const device = new PracticeService(db, () => new Date('2026-12-02T00:00:00Z'));
+  assert.deepEqual((await device.dashboard(String(other.id))).templates, first);
+  await device.execute({ action: 'template', mode: 'rename', id, name: 'Renamed', source: 'ignored' });
+  await device.execute({ action: 'template', mode: 'archive', id, source: 'ignored', name: 'ignored' });
+  const archived = (await service.dashboard()).templates[0];
+  assert.equal(archived.name, 'Renamed'); assert.equal(archived.source, source); assert.equal(archived.archived, 1);
+  assert.equal(archived.created_at, first[0].created_at); assert.equal(archived.updated_at, '2026-12-02T00:00:00.000Z');
+  await device.execute({ action: 'template', mode: 'restore', id });
+  const restored = (await service.dashboard()).templates;
+  assert.equal(restored.length, 1); assert.equal(restored[0].archived, 0); assert.equal(restored[0].source, source);
+  const after = await service.exportSnapshot(setId);
+  assert.deepEqual(after.items, before.items); assert.deepEqual(after.attempts, before.attempts);
+  assert.ok(!('templates' in after));
+});
+
+test('template validation rejects empty, oversized, unknown and conflicting writes without changes', async t => {
+  const { service } = await fixture(t);
+  const create = { action: 'template', mode: 'create', id: crypto.randomUUID(), name: 'Name', source: 'A01' };
+  for (const changes of [{ name: '' }, { name: ' ' }, { name: 1 }, { name: 'n'.repeat(101) }, { source: '' }, { source: '\n ' }, { source: null }, { source: 'x'.repeat(10001) }, { id: '' }, { mode: 'delete' }]) {
+    await assert.rejects(service.execute({ ...create, ...changes }), PracticeError);
+  }
+  assert.deepEqual((await service.dashboard()).templates, []);
+  await service.execute({ ...create, name: 'n'.repeat(100), source: 'x'.repeat(10000) });
+  const before = (await service.dashboard()).templates;
+  for (const mode of ['rename', 'archive', 'restore']) {
+    await assert.rejects(service.execute({ action: 'template', mode, id: 'missing', name: 'Name' }),
+      (error: unknown) => error instanceof PracticeError && error.status === 404);
+  }
+  for (const name of ['', ' ', 'x'.repeat(101), null]) {
+    await assert.rejects(service.execute({ action: 'template', mode: 'rename', id: create.id, name }), PracticeError);
+  }
+  await assert.rejects(service.execute(create), (error: unknown) => error instanceof PracticeError && error.status === 409);
+  assert.deepEqual((await service.dashboard()).templates, before);
+});
+
+test('0021 only adds an empty global template table and keeps existing content and history', t => {
+  const db = new DatabaseSync(':memory:'); t.after(() => db.close());
+  for (const name of ['0013_practice', '0014_practice_question_numbers', '0018_practice_upgrade', '0019_practice_question_type', '0020_practice_content_history']) {
+    db.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8'));
+  }
+  db.exec(`INSERT INTO practice_sets VALUES ('s','Existing','2026-01-01');
+    INSERT INTO practice_groups (id,set_id,name,name_key) VALUES ('g','s','G','G');
+    INSERT INTO practice_items (id,group_id,prompt,prompt_key) VALUES ('i','g','Question','Question');
+    INSERT INTO practice_attempts (id,item_id,rating,study_day,created_at) VALUES ('a','i','fluent','2026-12-01','2026-12-01T00:00:00Z');`);
+  const tables = db.prepare("SELECT name,sql FROM sqlite_master WHERE type='table'").all();
+  const rows = tables.map(table => db.prepare(`SELECT * FROM "${table.name}"`).all());
+  db.exec(readFileSync(new URL('../migrations/0021_practice_templates.sql', import.meta.url), 'utf8'));
+  for (const [index, table] of tables.entries()) {
+    assert.deepEqual(db.prepare(`SELECT * FROM "${table.name}"`).all(), rows[index]);
+    assert.equal(db.prepare('SELECT sql FROM sqlite_master WHERE name=?').get(table.name as string)?.sql, table.sql);
+  }
+  assert.deepEqual(db.prepare('SELECT * FROM practice_templates').all(), []);
+});
+
 async function fixture(t: { after: (fn: () => void) => void }) {
   const db = new TestDatabase(); t.after(() => db.raw.close());
   let now = new Date('2026-11-27T12:00:00+09:00');

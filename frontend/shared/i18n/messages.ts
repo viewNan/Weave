@@ -1,6 +1,14 @@
 export type Language = 'en' | 'zh-CN';
 
 export const messages: Readonly<Record<string, string>> = {
+  "存为模板": "Save as template",
+  "模板名称": "Template name",
+  "改名": "Rename",
+  "改名模板：{0}": "Rename template: {0}",
+  "归档模板：{0}": "Archive template: {0}",
+  "恢复模板：{0}": "Restore template: {0}",
+  "已归档模板（{0}）": "Archived templates ({0})",
+  "找不到模板。": "Template not found.",
   "自定义": "Custom",
   "自定义练习": "Custom practice",
   "粘贴题目编号，每行一个": "Paste question codes, one per line",

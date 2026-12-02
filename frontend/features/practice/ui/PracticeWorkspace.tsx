@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Copy, Download, History, Import, ListChecks, Ellipsis, Play, Plus, Settings2, Target } from 'lucide-react';
+import { Archive, Pencil, ChevronDown, Copy, Download, History, Import, ListChecks, Ellipsis, Play, Plus, Settings2, Target } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
 import { Card, CardContent } from '../../../components/ui/card';
 import { Checkbox } from '../../../components/ui/checkbox';
@@ -56,6 +56,7 @@ export default function PracticeWorkspace() {
   const [targetSetId, setTargetSetId] = useState('');
   const [shuffle, setShuffle] = useState(false);
   const [customSource, setCustomSource] = useState('');
+  const [templateEditor, setTemplateEditor] = useState<{ id: string; name: string; create: boolean } | null>(null);
   useEffect(() => { try { setCustomSource(localStorage.getItem('practice-custom') ?? ''); } catch {} }, []);
   function changeCustomSource(value: string) { setCustomSource(value); try { localStorage.setItem('practice-custom', value); } catch {} }
   const [deep, setDeep] = useState(false);
@@ -127,6 +128,19 @@ export default function PracticeWorkspace() {
       return false;
     } finally { lock.current = false; setBusy(false); }
   }
+  async function saveTemplate() {
+    if (!templateEditor) return;
+    if (await mutate({ action: 'template', mode: templateEditor.create ? 'create' : 'rename', id: templateEditor.id, name: templateEditor.name,
+      ...(templateEditor.create ? { source: customSource } : {}) }, { quiet: true })) setTemplateEditor(null);
+  }
+  const templateNameInput = templateEditor && <div className="flex min-w-0 items-center gap-1">
+    <Input autoFocus className="min-w-0 flex-1" aria-label={t('模板名称')} placeholder={t('模板名称')} maxLength={100} value={templateEditor.name} disabled={busy}
+      onChange={event => setTemplateEditor({ ...templateEditor, name: event.target.value })}
+      onKeyDown={event => { if (event.key === 'Enter') { event.stopPropagation(); if (event.nativeEvent.isComposing || event.keyCode === 229) return; event.preventDefault(); if (templateEditor.name.trim() && (!templateEditor.create || customSource.trim())) void saveTemplate(); } }}/>
+    <Button type="button" variant="ghost" className="h-11 shrink-0 px-2 text-xs" disabled={busy || !templateEditor.name.trim() || (templateEditor.create && !customSource.trim())} onClick={() => void saveTemplate()}>{t('保存')}</Button>
+    <Button type="button" variant="ghost" className="h-11 shrink-0 px-2 text-xs" disabled={busy} onClick={() => setTemplateEditor(null)}>{t('取消')}</Button>
+  </div>;
+  const templates = data?.templates ?? [], archivedTemplates = templates.filter(template => template.archived);
   const activeGroups = data?.groups.filter(group => !group.archived) ?? [];
   const activeItems = data?.items.filter(item => !item.archived && activeGroups.some(group => group.id === item.group_id)) ?? [];
   const practiced = activeItems.filter(item => item.today_count > 0).length;
@@ -263,6 +277,19 @@ export default function PracticeWorkspace() {
 
     {modal === 'custom' && dialog(t('自定义练习'), () => setModal(null), <>
       <div className="space-y-2 text-sm"><div className="flex items-center justify-between gap-2"><label htmlFor="practice-custom-source">{t('粘贴题目编号，每行一个')}</label><Button variant="ghost" size="icon" className="h-11 w-11" disabled={!contentItems.length} aria-label={t('复制出题 Prompt')} title={t('复制出题 Prompt')} onClick={() => { void navigator.clipboard.writeText(customInstructions).then(() => setNotice('已复制。')).catch(() => setError('复制失败，请手动选择文本。')); }}><Copy size={16}/></Button></div><Textarea id="practice-custom-source" className="min-h-40 font-mono text-sm" value={customSource} onChange={event => changeCustomSource(event.target.value)} placeholder={'E01\nSA01\nQ0012'}/></div>
+      <div className="space-y-1">
+        {templateEditor?.create ? templateNameInput : <Button type="button" variant="ghost" className="h-11 px-2 text-xs" disabled={busy || !customSource.trim()} onClick={() => setTemplateEditor({ id: crypto.randomUUID(), name: '', create: true })}>{t('存为模板')}</Button>}
+        {templates.filter(template => !template.archived).map(template => <div key={template.id} className="min-w-0">
+          {templateEditor?.id === template.id ? templateNameInput : <div className="flex min-w-0 items-center gap-1">
+            <Button type="button" variant="ghost" className="h-auto min-h-11 min-w-0 flex-1 !justify-start px-2 text-left text-sm" disabled={busy} onClick={() => changeCustomSource(template.source)}><span className="min-w-0 truncate">{template.name}</span></Button>
+            <Button type="button" variant="ghost" size="icon" className="h-11 w-11 shrink-0" disabled={busy} aria-label={t('改名模板：{0}', template.name)} title={t('改名')} onClick={() => setTemplateEditor({ id: template.id, name: template.name, create: false })}><Pencil size={14}/></Button>
+            <Button type="button" variant="ghost" size="icon" className="h-11 w-11 shrink-0" disabled={busy} aria-label={t('归档模板：{0}', template.name)} title={t('归档')} onClick={() => void mutate({ action: 'template', mode: 'archive', id: template.id }, { quiet: true })}><Archive size={14}/></Button>
+          </div>}
+        </div>)}
+        {archivedTemplates.length > 0 && <details className="text-sm"><summary className="min-h-11 cursor-pointer py-3 text-xs text-muted-foreground">{t('已归档模板（{0}）', archivedTemplates.length)}</summary>
+          {archivedTemplates.map(template => <div key={template.id} className="flex min-w-0 items-center gap-2 px-2"><span className="min-w-0 flex-1 truncate">{template.name}</span><Button type="button" variant="ghost" className="h-11 shrink-0 px-2 text-xs" disabled={busy} aria-label={t('恢复模板：{0}', template.name)} onClick={() => void mutate({ action: 'template', mode: 'restore', id: template.id }, { quiet: true })}>{t('恢复')}</Button></div>)}
+        </details>}
+      </div>
       <p role="status" className="text-sm">{t('识别到 {0} 道题', customPreview.matched.length)}</p>
       {customPreview.matched.length > 0 && <ol className="max-h-56 list-decimal space-y-1 overflow-y-auto pl-6 text-sm">{customPreview.matched.map(item => <li key={item.id} className="break-words"><span className="font-mono text-muted-foreground">{displayCode(item)}</span> {item.prompt}</li>)}</ol>}
       {customPreview.unmatched.length > 0 && <div role="alert" className="text-sm text-destructive"><p>{t('未识别的行：')}</p><ul className="max-h-32 space-y-1 overflow-y-auto">{customPreview.unmatched.map((line, index) => <li key={index} className="break-words">{line}</li>)}</ul></div>}

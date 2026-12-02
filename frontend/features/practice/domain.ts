@@ -17,7 +17,8 @@ export type PracticeItem = {
   total_count: number; fluent_count: number; shaky_count: number; unknown_count: number;
 };
 /** `setId` is the first selected set (target for import and management); `setIds` is the whole selection. */
-export type Dashboard = { sets: PracticeSet[]; setId: string; setIds: string[]; groups: PracticeGroup[]; items: PracticeItem[]; day: string; dailyGoal: number };
+export type PracticeTemplate = { id: string; name: string; source: string; archived: number; created_at: string; updated_at: string };
+export type Dashboard = { templates: PracticeTemplate[]; sets: PracticeSet[]; setId: string; setIds: string[]; groups: PracticeGroup[]; items: PracticeItem[]; day: string; dailyGoal: number };
 export type ImportFields = { group: string; prompt: string; outline: string; question_type: string; code: string; script: string; reference_url: string };
 export type ImportChange = { kind: 'added' | 'updated'; item_id: string | null; question_number: number | null; before: Partial<ImportFields> | null; after: Partial<ImportFields> };
 export type ImportRecord = { id: string; set_id: string; set_name: string; created_at: string; added: number; updated: number; unchanged: number };
