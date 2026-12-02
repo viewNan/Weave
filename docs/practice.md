@@ -116,6 +116,13 @@ in the editor are not archived.
 
 ## Practice semantics
 
+Focus practice can end early from the header after pending field edits are saved.
+The round summary counts only successfully rated questions and lists them in first-rating
+order with their latest rating; skipped and untouched questions appear only as a remaining
+count. Continuing resumes the first unrated question in the same queue and keeps visits.
+Weak-question retries start a new round; once every question is rated, another full round
+uses the current shuffle preference (or preserves pasted order in custom sessions).
+
 ### 自定义练习 / Custom practice
 
 「开始练习」旁的「自定义」可粘贴 AI 返回的题号清单，每行一题；支持列表标记、代码围栏、

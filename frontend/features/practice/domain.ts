@@ -1,5 +1,13 @@
 export type Rating = 'fluent' | 'shaky' | 'unknown';
 export const ratings: Rating[] = ['fluent', 'shaky', 'unknown'];
+/** Keep first-rating order even after going back, re-rating or shuffling the queue. */
+export function roundSummary(queue: string[], visits: Record<string, { rating?: Rating; order?: number }>) {
+  const rated = queue.filter(id => visits[id]?.rating).sort((a, b) => (visits[a].order ?? 0) - (visits[b].order ?? 0));
+  const remaining = queue.filter(id => !visits[id]?.rating);
+  const counts = { fluent: 0, shaky: 0, unknown: 0 };
+  for (const id of rated) counts[visits[id].rating!]++;
+  return { rated, remaining, counts, weak: queue.filter(id => visits[id]?.rating === 'shaky' || visits[id]?.rating === 'unknown') };
+}
 export const ratingLabels = { fluent: '流畅', shaky: '卡顿', unknown: '不会' };
 export const FLUENT_POINTS = 20;
 export const PASS_SCORE = 100;

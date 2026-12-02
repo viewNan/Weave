@@ -7,13 +7,13 @@ import { Card } from '../../../components/ui/card';
 import { Input } from '../../../components/ui/input';
 import { Switch } from '../../../components/ui/switch';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { displayCode, practiceQueue, ratingLabels, ratings, reorderQueue, type PracticeGroup, type PracticeItem, type Rating } from '../domain';
+import { displayCode, practiceQueue, ratingLabels, ratings, reorderQueue, roundSummary, type PracticeGroup, type PracticeItem, type Rating } from '../domain';
 import ItemFields, { EditableField, FieldError, TypeInput, useFieldEditor, type FieldEditor, type SaveItem } from './ItemFields';
 import StrategyDrawer from './StrategyDrawer';
 import { ratingColors, ratingIcons, StarButton } from './PracticeViews';
 
 /** One card visit. The attempt id is kept so retries and re-ratings correct the same record. */
-type Visit = { id: string; day: string; rating?: Rating; note: string };
+type Visit = { id: string; day: string; rating?: Rating; order?: number; note: string };
 type Session = { round: number; queue: string[]; index: number; visits: Record<string, Visit> };
 
 export default function FocusMode({ initialQueue, items, groups, day, custom = false, shuffle, busy, error, onShuffle, onSave, onStar, onEditSave, strategy, onStrategy, onExit }: {
@@ -27,25 +27,31 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
   const exit = async () => { if (await fieldEditor.flush()) onExit(); };
   const dialog = useRef<HTMLDialogElement>(null), advance = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [session, setSession] = useState<Session>({ round: 0, queue: initialQueue, index: 0, visits: {} });
+  const [finished, setFinished] = useState(false);
   const [flash, setFlash] = useState<Rating | null>(null), [timing, setTiming] = useState(false);
   useEffect(() => { const element = dialog.current; element?.showModal(); return () => { clearTimeout(advance.current); element?.close(); }; }, []);
   // Questions archived elsewhere drop out of the queue.
   const byId = new Map(items.map(item => [item.id, item]));
   const queue = session.queue.filter(id => byId.has(id));
   const item = byId.get(queue[session.index] ?? '');
-  useEffect(() => { dialog.current?.scrollTo({ top: 0 }); }, [item?.id]);
+  const showingSummary = finished || !item;
+  useEffect(() => { dialog.current?.scrollTo({ top: 0 }); }, [item?.id, showingSummary]);
   const visitFor = (id: string): Visit => {
     const visit = session.visits[id];
     return visit && visit.day === day ? visit : { id: crypto.randomUUID(), day, note: visit?.note ?? '' };
   };
   const keep = (id: string, visit: Visit) => setSession(current => ({ ...current, visits: { ...current.visits, [id]: visit } }));
-  const go = (index: number) => { setFlash(null); setSession(current => ({ ...current, queue, index })); };
+  const go = (index: number) => { setFinished(false); setFlash(null); setSession(current => ({ ...current, queue, index })); };
+  async function finish() {
+    if (busy || editing || flash) return;
+    if (await fieldEditor.flush()) setFinished(true);
+  }
 
   async function save(target: PracticeItem, visit: Visit, rating: Rating) {
     // Remember the attempt id before the request so a retry cannot create a second record.
     keep(target.id, visit);
     const saved = await onSave({ action: 'practice', itemId: target.id, revision: target.revision, day, id: visit.id, rating, note: visit.note });
-    if (saved) keep(target.id, { ...visit, rating });
+    if (saved) keep(target.id, { ...visit, rating, order: visit.order ?? Object.values(session.visits).filter(value => value.rating).length });
     return saved;
   }
   async function rate(value: Rating) {
@@ -57,34 +63,46 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
   }
   function restart(ids: string[]) {
     const bank = items.filter(value => ids.includes(value.id));
-    setFlash(null); setSession(current => ({ round: current.round + 1, queue: custom ? ids.filter(id => byId.has(id)) : practiceQueue(bank, shuffle), index: 0, visits: {} }));
+    setFinished(false); setFlash(null); setSession(current => ({ round: current.round + 1, queue: custom ? ids.filter(id => byId.has(id)) : practiceQueue(bank, shuffle), index: 0, visits: {} }));
   }
   function toggleShuffle() {
     onShuffle(!shuffle);
     setSession(current => ({ ...current, queue: reorderQueue(queue, current.index, items, !shuffle) }));
   }
-  const results = queue.map(id => session.visits[id]?.rating);
-  const weak = queue.filter(id => ['shaky', 'unknown'].includes(session.visits[id]?.rating ?? ''));
+  const { rated, remaining, counts, weak } = roundSummary(queue, session.visits);
   const groupName = groups.find(group => group.id === item?.group_id)?.name;
 
   return <dialog ref={dialog} aria-label={t('专注练习')} onCancel={event => { if (event.target === event.currentTarget) { event.preventDefault(); if (strategy) onStrategy(false); else exit(); } }}
     className="console-root m-0 w-screen max-w-none border-0 p-0 text-foreground" style={{ height: '100dvh', maxHeight: '100dvh', overflowY: 'auto', background: 'hsl(var(--muted))' }}>
     <header className="sticky top-0 z-10 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 border-b bg-background px-3 py-2">
       <Button variant="ghost" className="h-11 px-2" onClick={exit}><ArrowLeft size={16}/>{t('退出')}</Button>
-      <p className="truncate text-center text-sm font-medium">{item ? <>{groupName} <span className="tabular-nums text-muted-foreground">({session.index + 1} / {queue.length})</span></> : t('本轮结算')}</p>
+      <p className="truncate text-center text-sm font-medium">{showingSummary ? t('本轮结算') : <>{groupName} <span className="tabular-nums text-muted-foreground">({session.index + 1} / {queue.length})</span></>}</p>
       <div className="flex items-center gap-1">
-        {!custom && <label className="flex h-11 cursor-pointer items-center gap-2 text-xs"><span>{t(shuffle ? '随机' : '顺序')}</span><Switch checked={shuffle} aria-label={t('随机顺序')} disabled={busy || editing || !item} onClick={toggleShuffle}/></label>}
+        {!custom && <label className="flex h-11 cursor-pointer items-center gap-2 text-xs"><span>{t(shuffle ? '随机' : '顺序')}</span><Switch checked={shuffle} aria-label={t('随机顺序')} disabled={busy || editing || !!flash || showingSummary} onClick={toggleShuffle}/></label>}
+        {!showingSummary && <Button variant="ghost" className="h-11 px-2 text-xs text-muted-foreground" disabled={busy || editing || !!flash} onClick={() => void finish()}>{t('结束练习')}</Button>}
       </div>
     </header>
     <div className="mx-auto w-full max-w-[680px] space-y-4 px-4 pt-6 pb-24 sm:pt-10">
       {error && <p role="alert" className="rounded-md border border-destructive/30 bg-background p-3 text-sm text-destructive">{t(error)}</p>}
-      {!item ? <Card className="space-y-5 p-8 text-center">
-        <Check className="mx-auto text-emerald-700" size={30}/><h2 className="text-lg font-semibold">{t('本轮练习完成')}</h2>
-        <p className="text-sm text-muted-foreground">{t('本轮共 {0} 题', queue.length)}</p>
-        <div className="flex justify-center gap-6">{ratings.map(value => <div key={value} className={ratingColors[value]}><p className="text-2xl font-semibold tabular-nums">{results.filter(result => result === value).length}</p><p className="text-xs">{t(ratingLabels[value])}</p></div>)}</div>
-        {results.some(result => !result) && <p className="text-xs text-muted-foreground">{t('未评级 {0} 题', results.filter(result => !result).length)}</p>}
-        <div className="flex flex-col gap-2">{weak.length > 0 && <Button className="h-11" onClick={() => restart(weak)}>{t('只重练本轮卡顿/不会的 {0} 题', weak.length)}</Button>}<Button variant={weak.length ? 'outline' : 'default'} className="h-11" onClick={exit}>{t('返回列表')}</Button></div>
-      </Card> : <>
+      {showingSummary ? <Card className="space-y-5 p-5 text-center sm:p-8">
+        <Check className="mx-auto text-emerald-700" size={30}/><h2 className="text-lg font-semibold">{t(remaining.length ? '本轮小结' : '本轮练习完成')}</h2>
+        <p className="text-sm text-muted-foreground">{t('本轮共练 {0} 题', rated.length)}</p>
+        <div className="flex justify-center gap-6">{ratings.map(value => <div key={value} className={ratingColors[value]}><p className="text-2xl font-semibold tabular-nums">{counts[value]}</p><p className="text-xs">{t(ratingLabels[value])}</p></div>)}</div>
+        {remaining.length > 0 && <p className="text-xs text-muted-foreground">{t('跳过或尚未练习 {0} 题', remaining.length)}</p>}
+        {rated.length ? <ul className="max-h-[40dvh] divide-y overflow-y-auto text-left">
+          {rated.map(id => { const question = byId.get(id)!, rating = session.visits[id].rating!, Icon = ratingIcons[rating];
+            return <li key={id} className="flex items-center gap-3 py-3">
+              <div className="min-w-0 flex-1"><p className="truncate font-mono text-xs text-muted-foreground">{displayCode(question)}</p><p className="line-clamp-2 break-words text-sm">{question.prompt}</p></div>
+              <span className={`flex shrink-0 items-center gap-1 text-xs ${ratingColors[rating]}`}><Icon size={14}/>{t(ratingLabels[rating])}</span>
+            </li>; })}
+        </ul> : <p className="text-sm text-muted-foreground">{t('还没有评级的题目')}</p>}
+        <div className="flex flex-col gap-2">
+          {weak.length > 0 && <Button className="h-11" disabled={busy} onClick={() => restart(weak)}>{t('只重练卡顿/不会的 {0} 题', weak.length)}</Button>}
+          {remaining.length > 0 ? <Button variant={weak.length ? 'outline' : 'default'} className="h-11" disabled={busy} onClick={() => go(!rated.length && item ? session.index : queue.indexOf(remaining[0]))}>{rated.length ? t('继续剩余 {0} 题', remaining.length) : t('继续练习')}</Button>
+            : rated.length > 0 && <Button variant={weak.length ? 'outline' : 'default'} className="h-11" disabled={busy} onClick={() => restart(queue)}>{t('再练一轮')}</Button>}
+          <Button variant="outline" className="h-11" onClick={exit}>{t('返回列表')}</Button>
+        </div>
+      </Card> : item && <>
         <FocusCard key={`${session.round}-${item.id}`} item={item} busy={busy || !!flash} editing={editing} fieldEditor={fieldEditor} onEdit={() => setEditing(true)} onEditDone={() => setEditing(false)} timing={timing} visit={session.visits[item.id]}
           onTiming={() => setTiming(value => !value)} onStar={onStar}
           onNote={async note => {
