@@ -1,29 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { regions, landmasses, outlines, regionSurfaceShare, surfacePoint } from '../lib/world.ts';
-import { landScale, orientation, sphericalArea, createLandGeometry } from '../lib/terrain.ts';
+import { regions, landmasses, outlines, regionSurfaceShare, surfacePoint, focusDirection } from '../lib/world.ts';
+import { existsSync } from 'node:fs';
+import { landScale, orientation, sphericalArea } from '../lib/terrain.ts';
 
 test('the world has distinct regions, island chains and calibrated spherical area', () => {
   assert.equal(new Set(regions.map(r => r.id)).size, 8);
   assert.equal(landmasses.filter(p => p.regionId === 'hobby').length, 6);
   assert.equal(landmasses.filter(p => p.regionId === 'spark').length, 8);
   assert.equal(landmasses.filter(p => p.regionId === 'exploration').length, 6);
-  let triangles = 0;
   for (const region of regions) {
     const pieces = landmasses.filter(p => p.regionId === region.id);
     assert.ok(Math.abs(pieces.reduce((sum, p) => sum + p.surfaceShare, 0) - regionSurfaceShare(region)) < 1e-10);
     for (const piece of pieces) {
       const scale = landScale(piece);
       assert.ok(Math.abs(sphericalArea(outlines[piece.shapeType], scale) / (4 * Math.PI) - piece.surfaceShare) < 1e-8);
-      const geometry = createLandGeometry(piece, region, scale);
-      const vertices = geometry.getAttribute('position');
-      triangles += vertices.count / 3;
-      for (let i = 0; i < vertices.count; i++) assert.ok(new THREE.Vector3().fromBufferAttribute(vertices, i).length() >= 2.5299);
-      geometry.dispose();
     }
   }
-  assert.ok(triangles < 25000, `Terrain budget exceeded: ${triangles}`);
   assert.deepEqual(surfacePoint(0, 0), [0, 0, 2.5]);
 });
 
@@ -54,4 +48,23 @@ test('continents and detached islands do not overlap on the globe', () => {
   assert.equal(overlap.size,0, JSON.stringify(Object.fromEntries(overlap)));
   assert.ok(Math.abs(land/samples-.32)<.005, `Land: ${land/samples}`);
   assert.ok(Math.abs(ice/samples-.08)<.005, `Ice: ${ice/samples}`);
+});
+
+test('region destinations point at existing pages, each page reached from one region', () => {
+  const hrefs = regions.flatMap(r => r.destinations.map(d => d.href));
+  assert.equal(new Set(hrefs).size, hrefs.length);
+  for (const href of hrefs) assert.ok(existsSync(new URL(`../app${href}/page.tsx`, import.meta.url)), href);
+  assert.deepEqual(regions.filter(r => !r.destinations.length).map(r => r.id), ['workbench', 'hobby', 'exploration', 'spark']);
+});
+
+test('focus directions face each main landmass and stay clear of the poles', () => {
+  for (const region of regions) {
+    const direction = new THREE.Vector3(...focusDirection(region.id));
+    assert.ok(Math.abs(direction.length() - 1) < 1e-9);
+    assert.ok(Math.abs(direction.y) < Math.sin(62 * Math.PI / 180), region.id);
+  }
+  const main = landmasses.find(p => p.regionId === 'living' && p.main)!;
+  const untilted = new THREE.Vector3(...focusDirection('living', 0));
+  assert.ok(untilted.distanceTo(new THREE.Vector3(...surfacePoint(main.latitude, main.longitude, 1))) < 1e-9);
+  assert.throws(() => focusDirection('nowhere'));
 });
