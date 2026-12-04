@@ -12,7 +12,7 @@ import { Switch } from '../../../components/ui/switch';
 import { TabsList, TabsTrigger } from '../../../components/ui/tabs';
 import { Textarea } from '../../../components/ui/textarea';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { filterItems, isDeepDive, listItems, displayCode, parseCodeList, ratingLabels, studyDay, type Rating, MAX_SCRIPT, nextStudyDayDelay, practiceQueue, type Attempt, type Dashboard, type ImportChange, type PracticeGroup, type PracticeItem, type StatusFilter } from '../domain';
+import { filterItems, isDeepDive, listItems, displayCode, parseCodeList, ratingLabels, studyDay, type Rating, MAX_SCRIPT, nextStudyDayDelay, practiceQueue, type Attempt, type Dashboard, type PracticeInterview, type ImportChange, type PracticeGroup, type PracticeItem, type StatusFilter } from '../domain';
 import { exportMarkdown, type PracticeExportSnapshot } from '../export';
 import { importInstructions, parseImport, type ImportResult } from '../import-format';
 import DetailContent from './DetailContent';
@@ -22,10 +22,11 @@ import { itemBody, itemUpdateBody, type ItemChanges } from '../item-edit';
 import { ChangeList, ImportHistory } from './ImportViews';
 import { PracticeList, selectStyle } from './PracticeViews';
 import StrategyDrawer from './StrategyDrawer';
+import { InterviewForm, PlannerContent, TodayPanel, type PlanPrefill } from './PlannerViews';
 
 type Preview = Pick<ImportResult, 'errors' | 'count'> & { added: number; updated: number; unchanged: number; changes: ImportChange[]; imported: boolean };
 type Editor = { id?: string; groupId: string; prompt: string; outline: string; code: string; question_type: string; script: string; reference_url: string; sortOrder: number; starred: boolean; archived: boolean; revision?: number };
-type Modal = 'import' | 'imports' | 'manage' | 'export' | 'goal' | 'custom';
+type Modal = 'import' | 'imports' | 'manage' | 'export' | 'goal' | 'custom' | 'plan' | 'interview';
 async function request<T>(url: string, body?: unknown): Promise<T> {
   const response = await fetch(url, { cache: 'no-store', ...(body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
   const data = await response.json();
@@ -56,6 +57,10 @@ export default function PracticeWorkspace() {
   const [targetSetId, setTargetSetId] = useState('');
   const [shuffle, setShuffle] = useState(false);
   const [customSource, setCustomSource] = useState('');
+  const [planPrefill, setPlanPrefill] = useState<PlanPrefill | null>(null), [interview, setInterview] = useState<PracticeInterview | undefined>(undefined);
+  const openPlanner = (prefill: PlanPrefill | null = null) => { setPlanPrefill(prefill); openModal('plan'); };
+  const openInterview = (value?: PracticeInterview) => { setInterview(value); openModal('interview'); };
+  const copyText = (text: string) => { void navigator.clipboard.writeText(text).then(() => setNotice('已复制。')).catch(() => setError('复制失败，请手动选择文本。')); };
   const [templateEditor, setTemplateEditor] = useState<{ id: string; name: string; create: boolean } | null>(null);
   useEffect(() => { try { setCustomSource(localStorage.getItem('practice-custom') ?? ''); } catch {} }, []);
   function changeCustomSource(value: string) { setCustomSource(value); try { localStorage.setItem('practice-custom', value); } catch {} }
@@ -250,7 +255,7 @@ export default function PracticeWorkspace() {
         </div>
       </header>
       <div className="flex flex-col gap-2">
-        <div className="min-w-0"><TabsList role="group" aria-label={t('筛选大分类')} className="h-auto max-w-full flex-wrap !justify-start">{[{ id: '', name: t('全部') }, ...listGroups].map(group => <TabsTrigger key={group.id} type="button" className="min-h-9" active={selectedCategory === group.id} aria-pressed={selectedCategory === group.id} onClick={() => setCategoryId(group.id)}>{group.name}</TabsTrigger>)}</TabsList></div>
+        <div className="min-w-0"><TabsList role="group" aria-label={t('筛选大分类')} className="h-auto w-full max-w-full !justify-start gap-x-1 overflow-x-auto overflow-y-hidden rounded-none border-b [scrollbar-width:none] !bg-transparent !p-0">{[{ id: '', name: t('全部') }, ...listGroups].map(group => <TabsTrigger key={group.id} type="button" className={`min-h-9 shrink-0 rounded-none border-b-2 !bg-transparent px-2 !shadow-none ${selectedCategory === group.id ? 'border-foreground font-semibold !text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`} active={selectedCategory === group.id} aria-pressed={selectedCategory === group.id} onClick={() => setCategoryId(group.id)}>{group.name}</TabsTrigger>)}</TabsList></div>
         <div className="flex flex-wrap items-center gap-2">
           <Input className="h-11 w-full min-w-0 sm:w-44" aria-label={t('搜索编号、题目或要点')} placeholder={t('搜索')} value={search} onChange={event => setSearch(event.target.value)}/>
           <select aria-label={t('筛选')} className={selectStyle} value={status} onChange={event => setStatus(event.target.value as StatusFilter)}><option value="all">{t('全部')}</option><option value="starred">{t('星标')}</option><option value="unfinished">{t('未满级')}</option></select>
@@ -261,6 +266,8 @@ export default function PracticeWorkspace() {
       </div>
       {selected && <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 p-2 text-sm"><span className="px-2">{t('已选 {0} 题', picked.length)}</span><Button variant="ghost" onClick={() => setSelected(new Set(picked.length === visible.length ? [] : visible.map(item => item.id)))}>{t(picked.length === visible.length && picked.length ? '取消全选' : '全选')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => void bulk({ starred: true })}>{t('加星标')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => void bulk({ starred: false })}>{t('取消星标')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => { if (window.confirm(t('归档所选题目？练习历史会保留。'))) void bulk({ archived: true }); }}>{t('归档')}</Button><Button className="ml-auto" onClick={() => setSelected(null)}>{t('完成')}</Button></div>}
     </>}
+    {data && data.sets.length > 0 && activeItems.length > 0 && !selected && <TodayPanel data={data} items={contentItems} groups={activeGroups} busy={busy} onStart={list => startSession(list, true)}
+      onMutate={body => mutate(body, { quiet: true })} onPlan={() => openPlanner()} onInterview={openInterview} onCopy={copyText}/>}
     {error && !session && <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{t(error)}</div>}
     {notice && !session && <p role="status" className="text-xs text-muted-foreground">{t(notice)}</p>}
     {!data ? <Card><CardContent className="space-y-3 p-5 !pt-5"><p>{t('加载中…')}</p>{error && <Button variant="outline" onClick={() => void load().then(() => setError('')).catch(value => setError(value.message))}>{t('重试')}</Button>}</CardContent></Card> : !data.sets.length ?
@@ -272,7 +279,7 @@ export default function PracticeWorkspace() {
     {/* Overlays share one wrapper so the page spacing rules never move them. */}
     <div>
     {session && data && <FocusMode key={session.key} initialQueue={session.queue} items={contentItems} groups={activeGroups} day={data.day} custom={session.custom} shuffle={shuffle} busy={busy} error={error}
-      onShuffle={changeShuffle} onSave={body => mutate(body, { quiet: true })} onStar={star} onEditSave={saveItem} strategy={strategy} onStrategy={setStrategy} onExit={() => { setSession(null); setError(''); }}/>}
+      onShuffle={changeShuffle} onSave={body => mutate(body, { quiet: true })} onStar={star} onEditSave={saveItem} strategy={strategy} onStrategy={setStrategy} onExit={() => { setSession(null); setError(''); }} onSchedule={prefill => { setSession(null); openPlanner(prefill); }}/>}
     {!session && <StrategyDrawer open={strategy} onOpenChange={setStrategy}/>}
 
     {modal === 'custom' && dialog(t('自定义练习'), () => setModal(null), <>
@@ -295,6 +302,12 @@ export default function PracticeWorkspace() {
       {customPreview.unmatched.length > 0 && <div role="alert" className="text-sm text-destructive"><p>{t('未识别的行：')}</p><ul className="max-h-32 space-y-1 overflow-y-auto">{customPreview.unmatched.map((line, index) => <li key={index} className="break-words">{line}</li>)}</ul></div>}
       <div className="flex flex-wrap justify-end gap-2"><Button disabled={busy || !customPreview.matched.length} onClick={() => startSession(customPreview.matched, true)}><Play size={15}/>{t('开始练习')}</Button></div>
     </>)}
+
+    {modal === 'plan' && data && dialog(t('复习规划'), () => setModal(null), <PlannerContent data={data} items={contentItems} groups={activeGroups} busy={busy} prefill={planPrefill}
+      onMutate={body => mutate(body, { quiet: true })} onCopy={copyText}/>)}
+
+    {modal === 'interview' && data && dialog(t(interview ? '编辑面试' : '添加面试'), () => setModal(null), <InterviewForm key={interview?.id ?? 'new'} interview={interview} items={contentItems} busy={busy} prompt={customInstructions}
+      onMutate={body => mutate(body, { quiet: true })} onDone={() => setModal(null)}/>)}
 
     {modal === 'export' && dialog(t('导出题库与练习数据'), () => setModal(null), <>
       <label className="block space-y-2 text-sm"><span>{t('导出范围')}</span><select className={`${selectStyle} w-full`} value={exportScope} onChange={event => setExportScope(event.target.value as 'current' | 'all')}><option value="current">{t('所选题库（含归档与全部历史）')}</option><option value="all">{t('全部题库（含归档与全部历史）')}</option></select></label>

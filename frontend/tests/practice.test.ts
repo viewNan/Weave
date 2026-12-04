@@ -21,7 +21,7 @@ class SqlStatement implements Statement {
 }
 class TestDatabase implements PracticeDatabase {
   raw = new DatabaseSync(':memory:');
-  constructor(numbers = true, upgrade = numbers) { this.raw.exec('PRAGMA foreign_keys=ON'); this.raw.exec(readFileSync(new URL('../migrations/0021_practice_templates.sql', import.meta.url), 'utf8')); this.raw.exec(readFileSync(new URL('../migrations/0013_practice.sql', import.meta.url), 'utf8')); if (numbers) this.raw.exec(readFileSync(new URL('../migrations/0014_practice_question_numbers.sql', import.meta.url), 'utf8')); if (upgrade) { this.raw.exec(readFileSync(new URL('../migrations/0018_practice_upgrade.sql', import.meta.url), 'utf8')); this.raw.exec(readFileSync(new URL('../migrations/0019_practice_question_type.sql', import.meta.url), 'utf8')); } }
+  constructor(numbers = true, upgrade = numbers) { this.raw.exec('PRAGMA foreign_keys=ON'); this.raw.exec(readFileSync(new URL('../migrations/0021_practice_templates.sql', import.meta.url), 'utf8')); this.raw.exec(readFileSync(new URL('../migrations/0022_practice_planner.sql', import.meta.url), 'utf8')); this.raw.exec(readFileSync(new URL('../migrations/0013_practice.sql', import.meta.url), 'utf8')); if (numbers) this.raw.exec(readFileSync(new URL('../migrations/0014_practice_question_numbers.sql', import.meta.url), 'utf8')); if (upgrade) { this.raw.exec(readFileSync(new URL('../migrations/0018_practice_upgrade.sql', import.meta.url), 'utf8')); this.raw.exec(readFileSync(new URL('../migrations/0019_practice_question_type.sql', import.meta.url), 'utf8')); } }
   prepare(sql: string) { return new SqlStatement(this.raw, sql); }
   async batch(statements: Statement[]) {
     this.raw.exec('BEGIN');
@@ -654,4 +654,38 @@ test('queued inline saves rebase unrelated fields and keep drafts safe after a c
   assert.equal(itemUpdateBody(original, afterType, { code: 'A01' }).question_type, '架空分類型');
   assert.throws(() => itemUpdateBody(original, afterType, { question_type: '別の分類型' }));
   assert.equal(itemUpdateBody(afterType, afterType, { group_id: 'fictional-group' }).groupId, 'fictional-group');
+});
+
+test('interviews and plans persist, retry safely, validate dates and archive instead of deleting', async t => {
+  const { service, setId, setNow } = await fixture(t);
+  const groupId = (await service.dashboard(setId)).groups[0].id;
+  const interview = { action: 'interview', mode: 'create', id: crypto.randomUUID(), company: ' Example Co ', stage: '二次面接', day: '2026-12-10', source: 'Q0001\nQ0002' };
+  await service.execute(interview); await service.execute(interview);
+  await assert.rejects(service.execute({ ...interview, company: 'Other' }), PracticeError);
+  await assert.rejects(service.execute({ ...interview, id: crypto.randomUUID(), day: '2026-02-30' }), PracticeError);
+  await assert.rejects(service.execute({ ...interview, id: crypto.randomUUID(), company: ' ' }), PracticeError);
+  let data = await service.dashboard(setId);
+  assert.equal(data.interviews.length, 1); assert.equal(data.interviews[0].company, 'Example Co'); assert.equal(data.interviews[0].archived, 0);
+  await service.execute({ ...interview, mode: 'update', day: '2026-12-11', note: 'remember' });
+  await service.execute({ action: 'interview', mode: 'archive', id: interview.id });
+  data = await service.dashboard(setId);
+  assert.equal(data.interviews[0].day, '2026-12-11'); assert.equal(data.interviews[0].note, 'remember'); assert.equal(data.interviews[0].archived, 1);
+
+  const plan = { action: 'plan', mode: 'create', id: crypto.randomUUID(), day: '2026-11-28', title: 'Review', groupIds: [groupId, groupId], source: '' };
+  await assert.rejects(service.execute({ ...plan, id: crypto.randomUUID(), groupIds: [] }), /请选择模块或粘贴题号/);
+  await service.execute(plan); await service.execute(plan);
+  data = await service.dashboard(setId);
+  assert.equal(data.plans.length, 1); assert.deepEqual(JSON.parse(data.plans[0].group_ids), [groupId]);
+  await service.execute({ action: 'plan', mode: 'move', id: plan.id, day: '2026-11-30' });
+  await service.execute({ action: 'plan', mode: 'done', id: plan.id });
+  data = await service.dashboard(setId);
+  assert.equal(data.plans[0].day, '2026-11-30'); assert.equal(data.plans[0].done, 1);
+  // Done plans drop out after a month; open ones stay; archived ones never show.
+  setNow('2027-01-15T12:00:00+09:00');
+  assert.equal((await service.dashboard(setId)).plans.length, 0);
+  await service.execute({ action: 'plan', mode: 'undone', id: plan.id });
+  assert.equal((await service.dashboard(setId)).plans.length, 1);
+  await service.execute({ action: 'plan', mode: 'archive', id: plan.id });
+  assert.equal((await service.dashboard(setId)).plans.length, 0);
+  await assert.rejects(service.execute({ action: 'plan', mode: 'done', id: 'missing' }), /找不到计划/);
 });

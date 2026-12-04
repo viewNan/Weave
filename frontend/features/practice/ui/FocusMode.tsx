@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, ExternalLink, Pencil, Timer } from 'lucide-react';
+import { ArrowLeft, CalendarPlus, Check, ChevronDown, ExternalLink, Pencil, Timer } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
 import { Card } from '../../../components/ui/card';
+import { DropdownMenu, DropdownMenuItem } from '../../../components/ui/dropdown-menu';
 import { Input } from '../../../components/ui/input';
 import { Switch } from '../../../components/ui/switch';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
@@ -16,10 +17,11 @@ import { ratingColors, ratingIcons, StarButton } from './PracticeViews';
 type Visit = { id: string; day: string; rating?: Rating; order?: number; note: string };
 type Session = { round: number; queue: string[]; index: number; visits: Record<string, Visit> };
 
-export default function FocusMode({ initialQueue, items, groups, day, custom = false, shuffle, busy, error, onShuffle, onSave, onStar, onEditSave, strategy, onStrategy, onExit }: {
+export default function FocusMode({ initialQueue, items, groups, day, custom = false, shuffle, busy, error, onShuffle, onSave, onStar, onEditSave, strategy, onStrategy, onExit, onSchedule }: {
   initialQueue: string[]; items: PracticeItem[]; groups: PracticeGroup[]; day: string; custom?: boolean; shuffle: boolean; busy: boolean; error: string;
   onShuffle: (value: boolean) => void; onSave: (body: Record<string, unknown>) => Promise<unknown>;
   onStar: (item: PracticeItem) => void; onEditSave: SaveItem; strategy: boolean; onStrategy: (open: boolean) => void; onExit: () => void;
+  onSchedule: (prefill: { groupIds: string[]; source: string }) => void;
 }) {
   const { t } = useLanguage();
   const fieldEditor = useFieldEditor(onEditSave);
@@ -85,8 +87,7 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
     <div className="mx-auto w-full max-w-[680px] space-y-4 px-4 pt-6 pb-24 sm:pt-10">
       {error && <p role="alert" className="rounded-md border border-destructive/30 bg-background p-3 text-sm text-destructive">{t(error)}</p>}
       {showingSummary ? <Card className="space-y-5 p-5 text-center sm:p-8">
-        <Check className="mx-auto text-emerald-700" size={30}/><h2 className="text-lg font-semibold">{t(remaining.length ? '本轮小结' : '本轮练习完成')}</h2>
-        <p className="text-sm text-muted-foreground">{t('本轮共练 {0} 题', rated.length)}</p>
+        <Check className="mx-auto text-emerald-700" size={30}/>
         <div className="flex justify-center gap-6">{ratings.map(value => <div key={value} className={ratingColors[value]}><p className="text-2xl font-semibold tabular-nums">{counts[value]}</p><p className="text-xs">{t(ratingLabels[value])}</p></div>)}</div>
         {remaining.length > 0 && <p className="text-xs text-muted-foreground">{t('跳过或尚未练习 {0} 题', remaining.length)}</p>}
         {rated.length ? <ul className="max-h-[40dvh] divide-y overflow-y-auto text-left">
@@ -96,12 +97,19 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
               <span className={`flex shrink-0 items-center gap-1 text-xs ${ratingColors[rating]}`}><Icon size={14}/>{t(ratingLabels[rating])}</span>
             </li>; })}
         </ul> : <p className="text-sm text-muted-foreground">{t('还没有评级的题目')}</p>}
-        <div className="flex flex-col gap-2">
-          {weak.length > 0 && <Button className="h-11" disabled={busy} onClick={() => restart(weak)}>{t('只重练卡顿/不会的 {0} 题', weak.length)}</Button>}
-          {remaining.length > 0 ? <Button variant={weak.length ? 'outline' : 'default'} className="h-11" disabled={busy} onClick={() => go(!rated.length && item ? session.index : queue.indexOf(remaining[0]))}>{rated.length ? t('继续剩余 {0} 题', remaining.length) : t('继续练习')}</Button>
-            : rated.length > 0 && <Button variant={weak.length ? 'outline' : 'default'} className="h-11" disabled={busy} onClick={() => restart(queue)}>{t('再练一轮')}</Button>}
-          <Button variant="outline" className="h-11" onClick={exit}>{t('返回列表')}</Button>
-        </div>
+        {(() => {
+          // One primary action; continuing and scheduling sit quietly below it.
+          const next = remaining.length > 0 ? <Button variant={weak.length ? 'outline' : 'default'} className="h-11 w-full" disabled={busy} onClick={() => go(!rated.length && item ? session.index : queue.indexOf(remaining[0]))}>{rated.length ? t('继续剩余 {0} 题', remaining.length) : t('继续练习')}</Button>
+            : rated.length > 0 && <Button variant={weak.length ? 'outline' : 'default'} className="h-11 w-full" disabled={busy} onClick={() => restart(queue)}>{t('再练一轮')}</Button>;
+          const schedule = rated.length > 0 && <DropdownMenu label={t('安排复习')} className="w-full" triggerClassName="w-full" disabled={busy} trigger={<><CalendarPlus size={15}/>{t('安排复习')}<ChevronDown size={14}/></>}>{close => <>
+            <DropdownMenuItem onClick={() => { close(); onSchedule({ groupIds: [...new Set(rated.map(id => byId.get(id)!.group_id))], source: '' }); }}>{t('安排复习模块')}</DropdownMenuItem>
+            <DropdownMenuItem disabled={!weak.length} onClick={() => { close(); onSchedule({ groupIds: [], source: weak.map(id => displayCode(byId.get(id)!)).join('\n') }); }}>{t('只排卡顿/不会')}</DropdownMenuItem>
+          </>}</DropdownMenu>;
+          return <div className="flex flex-col gap-2">
+            {weak.length > 0 ? <Button className="h-11" disabled={busy} onClick={() => restart(weak)}>{t('只重练卡顿/不会的 {0} 题', weak.length)}</Button> : next}
+            {(weak.length > 0 && next || schedule) && <div className={`grid gap-2 ${weak.length > 0 && next && schedule ? 'grid-cols-2' : ''}`}>{weak.length > 0 && next}{schedule}</div>}
+          </div>;
+        })()}
       </Card> : item && <>
         <FocusCard key={`${session.round}-${item.id}`} item={item} busy={busy || !!flash} editing={editing} fieldEditor={fieldEditor} onEdit={() => setEditing(true)} onEditDone={() => setEditing(false)} timing={timing} visit={session.visits[item.id]}
           onTiming={() => setTiming(value => !value)} onStar={onStar}

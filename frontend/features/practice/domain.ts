@@ -26,7 +26,10 @@ export type PracticeItem = {
 };
 /** `setId` is the first selected set (target for import and management); `setIds` is the whole selection. */
 export type PracticeTemplate = { id: string; name: string; source: string; archived: number; created_at: string; updated_at: string };
-export type Dashboard = { templates: PracticeTemplate[]; sets: PracticeSet[]; setId: string; setIds: string[]; groups: PracticeGroup[]; items: PracticeItem[]; day: string; dailyGoal: number };
+export type PracticeInterview = { id: string; company: string; stage: string; day: string; source: string; note: string; archived: number; created_at: string; updated_at: string };
+/** `group_ids` is a JSON array of module (category) ids; a plan practises those modules plus its pasted codes. */
+export type PracticePlan = { id: string; day: string; title: string; group_ids: string; source: string; done: number; archived: number; created_at: string; updated_at: string };
+export type Dashboard = { interviews: PracticeInterview[]; plans: PracticePlan[]; templates: PracticeTemplate[]; sets: PracticeSet[]; setId: string; setIds: string[]; groups: PracticeGroup[]; items: PracticeItem[]; day: string; dailyGoal: number };
 export type ImportFields = { group: string; prompt: string; outline: string; question_type: string; code: string; script: string; reference_url: string };
 export type ImportChange = { kind: 'added' | 'updated'; item_id: string | null; question_number: number | null; before: Partial<ImportFields> | null; after: Partial<ImportFields> };
 export type ImportRecord = { id: string; set_id: string; set_name: string; created_at: string; added: number; updated: number; unchanged: number };
@@ -53,6 +56,24 @@ export function parseCodeList(source: string, items: PracticeItem[]) {
     else if (!seen.has(item.id)) { seen.add(item.id); matched.push(item); }
   }
   return { matched, unmatched };
+}
+
+export function planGroupIds(plan: Pick<PracticePlan, 'group_ids'>): string[] {
+  try { const ids = JSON.parse(plan.group_ids); return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []; } catch { return []; }
+}
+/** Questions of a plan: its modules in list order (deep dives included), then pasted codes, each question once. */
+export function planItems(plan: Pick<PracticePlan, 'group_ids' | 'source'>, items: PracticeItem[], groups: Pick<PracticeGroup, 'id'>[]) {
+  const ids = new Set(planGroupIds(plan));
+  const modules = listItems(items, groups.filter(group => ids.has(group.id)), true);
+  const seen = new Set(modules.map(item => item.id));
+  return [...modules, ...parseCodeList(plan.source, items).matched.filter(item => !seen.has(item.id))];
+}
+/** Calendar arithmetic on YYYY-MM-DD study days, independent of the device time zone. */
+export function addDays(day: string, days: number) { return new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10); }
+export function daysBetween(from: string, to: string) { return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000); }
+export function planDay(value: unknown) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)) || addDays(value, 0) !== value) throw new PracticeError('日期无效。');
+  return value;
 }
 
 export function fluentProgress(item: Pick<PracticeItem, 'fluent_count' | 'current_rating'>) {

@@ -1,4 +1,4 @@
-import { DEFAULT_DAILY_GOAL, identifier, MAX_SCRIPT, normalized, PracticeError, rating, referenceUrl, revision, studyDay, text, type Attempt, type Dashboard, type ImportChange, type ImportRecord, type PracticeGroup, type PracticeItem, type PracticeSet, type PracticeTemplate, type Undo } from './domain.ts';
+import { addDays, planDay, type PracticeInterview, type PracticePlan, DEFAULT_DAILY_GOAL, identifier, MAX_SCRIPT, normalized, PracticeError, rating, referenceUrl, revision, studyDay, text, type Attempt, type Dashboard, type ImportChange, type ImportRecord, type PracticeGroup, type PracticeItem, type PracticeSet, type PracticeTemplate, type Undo } from './domain.ts';
 import { parseImport } from './import-format.ts';
 import { planImport } from './import-plan.ts';
 import type { PracticeExportSnapshot } from './export.ts';
@@ -57,7 +57,10 @@ export class PracticeService {
       WHERE g.set_id IN (SELECT value FROM json_each(?)) ORDER BY i.sort_order,i.id`, day, day, day, selection).all<PracticeItem>()).results;
     const goal = await this.sql("SELECT value FROM practice_settings WHERE key='daily_goal'").first<{ value: string }>();
     const templates = (await this.sql('SELECT * FROM practice_templates ORDER BY created_at,id').all<PracticeTemplate>()).results;
-    return { templates, sets, setId, setIds, groups, items, day, dailyGoal: Number(goal?.value) || DEFAULT_DAILY_GOAL };
+    const interviews = (await this.sql('SELECT * FROM practice_interviews ORDER BY day,created_at,id').all<PracticeInterview>()).results;
+    // Finished plans stay visible for a month; open ones stay until done or archived.
+    const plans = (await this.sql('SELECT * FROM practice_plans WHERE archived=0 AND (done=0 OR day>=?) ORDER BY day,created_at,id', addDays(day, -30)).all<PracticePlan>()).results;
+    return { interviews, plans, templates, sets, setId, setIds, groups, items, day, dailyGoal: Number(goal?.value) || DEFAULT_DAILY_GOAL };
   }
   async history(itemId: string) {
     await this.item(itemId);
@@ -114,6 +117,52 @@ export class PracticeService {
       result = await this.sql('UPDATE practice_templates SET archived=?,updated_at=? WHERE id=?', input.mode === 'archive' ? 1 : 0, now, id).run();
     } else throw new PracticeError('未知操作。');
     if (!result.meta.changes) throw new PracticeError('找不到模板。', 404);
+    return { id };
+  }
+  async saveInterview(input: Input) {
+    const id = identifier(input.id), now = this.clock().toISOString();
+    if (input.mode === 'create' || input.mode === 'update') {
+      const fields = [text(input.company, 100), text(input.stage ?? '', 100, false), planDay(input.day), text(input.source ?? '', 10000, false), text(input.note ?? '', 2000, false)];
+      if (input.mode === 'create') {
+        // The client's creation ID makes a retried create safe.
+        await this.sql('INSERT INTO practice_interviews (id,company,stage,day,source,note,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING', id, ...fields, now, now).run();
+        const saved = await this.sql('SELECT company,stage,day,source,note FROM practice_interviews WHERE id=?', id).first<Record<string, string>>();
+        if (!saved || Object.values(saved).join('\0') !== fields.join('\0')) throw conflict();
+        return { id };
+      }
+      const result = await this.sql('UPDATE practice_interviews SET company=?,stage=?,day=?,source=?,note=?,updated_at=? WHERE id=?', ...fields, now, id).run();
+      if (!result.meta.changes) throw new PracticeError('找不到面试。', 404);
+      return { id };
+    }
+    if (input.mode !== 'archive' && input.mode !== 'restore') throw new PracticeError('未知操作。');
+    const result = await this.sql('UPDATE practice_interviews SET archived=?,updated_at=? WHERE id=?', input.mode === 'archive' ? 1 : 0, now, id).run();
+    if (!result.meta.changes) throw new PracticeError('找不到面试。', 404);
+    return { id };
+  }
+  async savePlan(input: Input) {
+    const id = identifier(input.id), now = this.clock().toISOString();
+    if (input.mode === 'create' || input.mode === 'update') {
+      const raw = Array.isArray(input.groupIds) ? input.groupIds : [];
+      if (raw.length > 200) throw new PracticeError('模块过多。');
+      const groups = JSON.stringify([...new Set(raw.map(identifier))]), source = text(input.source ?? '', 10000, false);
+      if (groups === '[]' && !source) throw new PracticeError('请选择模块或粘贴题号。');
+      const fields = [planDay(input.day), text(input.title, 100), groups, source];
+      if (input.mode === 'create') {
+        await this.sql('INSERT INTO practice_plans (id,day,title,group_ids,source,created_at,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING', id, ...fields, now, now).run();
+        const saved = await this.sql('SELECT day,title,group_ids,source FROM practice_plans WHERE id=?', id).first<Record<string, string>>();
+        if (!saved || Object.values(saved).join('\0') !== fields.join('\0')) throw conflict();
+        return { id };
+      }
+      const result = await this.sql('UPDATE practice_plans SET day=?,title=?,group_ids=?,source=?,updated_at=? WHERE id=?', ...fields, now, id).run();
+      if (!result.meta.changes) throw new PracticeError('找不到计划。', 404);
+      return { id };
+    }
+    let result;
+    if (input.mode === 'move') result = await this.sql('UPDATE practice_plans SET day=?,updated_at=? WHERE id=?', planDay(input.day), now, id).run();
+    else if (input.mode === 'done' || input.mode === 'undone') result = await this.sql('UPDATE practice_plans SET done=?,updated_at=? WHERE id=?', input.mode === 'done' ? 1 : 0, now, id).run();
+    else if (input.mode === 'archive') result = await this.sql('UPDATE practice_plans SET archived=1,updated_at=? WHERE id=?', now, id).run();
+    else throw new PracticeError('未知操作。');
+    if (!result.meta.changes) throw new PracticeError('找不到计划。', 404);
     return { id };
   }
   async saveSet(input: Input) {
@@ -298,6 +347,8 @@ export class PracticeService {
   async execute(input: Input) {
     switch (input.action) {
       case 'template': return this.saveTemplate(input);
+      case 'interview': return this.saveInterview(input);
+      case 'plan': return this.savePlan(input);
       case 'set': return this.saveSet(input);
       case 'group': return this.saveGroup(input);
       case 'item': return this.saveItem(input);
