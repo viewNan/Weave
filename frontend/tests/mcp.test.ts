@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import test from 'node:test';
+import { handleMcpRequest } from '../features/mcp/http.ts';
+import { OAuthStore, sha256, validRedirect } from '../features/mcp/oauth.ts';
+import type { PracticeDatabase, Statement } from '../features/practice/service.ts';
+
+class SqlStatement implements Statement {
+  db: DatabaseSync; query: string; values: SQLInputValue[];
+  constructor(db: DatabaseSync, query: string, values: SQLInputValue[] = []) { this.db = db; this.query = query; this.values = values; }
+  bind(...values: unknown[]) { return new SqlStatement(this.db, this.query, values as SQLInputValue[]); }
+  first<T>(): Promise<T | null> { return Promise.resolve((this.db.prepare(this.query).get(...this.values) ?? null) as T | null); }
+  all<T>(): Promise<{ results: T[] }> { return Promise.resolve({ results: this.db.prepare(this.query).all(...this.values) as T[] }); }
+  rawRun() { return { meta: { changes: Number(this.db.prepare(this.query).run(...this.values).changes) } }; }
+  run() { return Promise.resolve(this.rawRun()); }
+}
+class TestDatabase implements PracticeDatabase {
+  raw = new DatabaseSync(':memory:');
+  constructor() {
+    for (const name of ['0013_practice', '0014_practice_question_numbers', '0018_practice_upgrade', '0019_practice_question_type', '0020_practice_content_history', '0021_practice_templates', '0022_practice_planner', '0023_mcp_oauth'])
+      this.raw.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8'));
+  }
+  prepare(sql: string) { return new SqlStatement(this.raw, sql); }
+  async batch(statements: Statement[]) {
+    this.raw.exec('BEGIN');
+    try { const result = statements.map(statement => (statement as SqlStatement).rawRun()); this.raw.exec('COMMIT'); return result; }
+    catch (error) { this.raw.exec('ROLLBACK'); throw error; }
+  }
+}
+
+const origin = 'https://weave.example';
+const post = (path: string, body: unknown, headers: Record<string, string> = {}) => new Request(`${origin}${path}`, {
+  method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+
+async function connect(db: TestDatabase) {
+  const env = { PUSH_SUBSCRIPTIONS_DB: db };
+  const registered = await (await handleMcpRequest(post('/oauth/register', { client_name: 'Codex', redirect_uris: ['http://127.0.0.1:5555/callback'] }), env))!.json() as { client_id: string };
+  const verifier = 'v'.repeat(50), challenge = await sha256(verifier);
+  const location = new URL(await new OAuthStore(db).issueCode({ response_type: 'code', client_id: registered.client_id, redirect_uri: 'http://127.0.0.1:5555/callback',
+    code_challenge: challenge, code_challenge_method: 'S256', state: 'xyz' }));
+  assert.equal(location.searchParams.get('state'), 'xyz');
+  const form = new URLSearchParams({ grant_type: 'authorization_code', code: location.searchParams.get('code')!, client_id: registered.client_id,
+    redirect_uri: 'http://127.0.0.1:5555/callback', code_verifier: verifier });
+  const tokenRequest = () => new Request(`${origin}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form });
+  const token = await handleMcpRequest(tokenRequest(), env);
+  assert.equal(token!.status, 200);
+  // A code works only once.
+  assert.equal((await handleMcpRequest(tokenRequest(), env))!.status, 400);
+  return { env, client: registered.client_id, tokens: await token!.json() as { access_token: string; refresh_token: string } };
+}
+
+test('redirects must be HTTPS or loopback', () => {
+  assert.ok(validRedirect('https://chatgpt.com/connector_platform_oauth_redirect'));
+  assert.ok(validRedirect('http://localhost:33418/callback'));
+  for (const bad of ['http://evil.example/cb', 'javascript:alert(1)', 'https://a.example/#x', 42]) assert.equal(validRedirect(bad), false);
+});
+
+test('MCP needs a token and advertises OAuth metadata', async () => {
+  const db = new TestDatabase(), env = { PUSH_SUBSCRIPTIONS_DB: db };
+  const denied = await handleMcpRequest(post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }), env);
+  assert.equal(denied!.status, 401);
+  assert.match(denied!.headers.get('www-authenticate')!, /resource_metadata=".*oauth-protected-resource/u);
+  const metadata = await (await handleMcpRequest(new Request(`${origin}/.well-known/oauth-authorization-server`), env))!.json() as Record<string, string>;
+  assert.equal(metadata.authorization_endpoint, `${origin}/console/connect`);
+  assert.equal(await handleMcpRequest(new Request(`${origin}/console`), env), null);
+  // A short or missing fixed token is never accepted.
+  assert.equal((await handleMcpRequest(post('/mcp', { jsonrpc: '2.0', id: 1, method: 'ping' }, { authorization: 'Bearer short' }), { ...env, WEAVE_MCP_TOKEN: 'short' }))!.status, 401);
+});
+
+test('OAuth flow, PKCE, refresh rotation and tool calls', async () => {
+  const db = new TestDatabase();
+  const { env, client, tokens } = await connect(db);
+  const call = (body: unknown, token = tokens.access_token) => handleMcpRequest(post('/mcp', body, { authorization: `Bearer ${token}` }), env);
+
+  const init = await (await call({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }))!.json() as { result: { protocolVersion: string } };
+  assert.equal(init.result.protocolVersion, '2025-06-18');
+  assert.equal((await call({ jsonrpc: '2.0', method: 'notifications/initialized' }))!.status, 202);
+  const list = await (await call({ jsonrpc: '2.0', id: 2, method: 'tools/list' }))!.json() as { result: { tools: { name: string }[] } };
+  assert.ok(list.result.tools.some(tool => tool.name === 'practice_record'));
+  assert.ok(!list.result.tools.some(tool => /delete|archive/u.test(tool.name)));
+
+  db.raw.exec("INSERT INTO practice_sets (id,name,created_at) VALUES ('s','面试','2026-12-01T00:00:00Z')");
+  const tool = async (name: string, args: Record<string, unknown>) =>
+    ((await (await call({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name, arguments: args } }))!.json()) as { result: { isError: boolean; structuredContent: Record<string, unknown>; content: { text: string }[] } }).result;
+  const group = await tool('practice_add_group', { set_id: 's', name: '自我介绍' });
+  assert.equal(group.isError, false);
+  await tool('practice_add_question', { group_id: group.structuredContent.id, prompt: '自己紹介をしてください', code: 'A01' });
+  const recorded = await tool('practice_record', { question: 'a01', rating: 'shaky', note: '回答：……\n点评：结论先行。' });
+  assert.equal(recorded.isError, false);
+  await tool('practice_update_question', { question: 'A01', outline: '结论→经历→志望' });
+  const detail = await tool('practice_get_question', { question: 'A01' });
+  assert.equal(detail.structuredContent.outline, '结论→经历→志望');
+  assert.equal(detail.structuredContent.prompt, '自己紹介をしてください');
+  assert.equal((detail.structuredContent.history as { note: string }[])[0].note, '回答：……\n点评：结论先行。');
+  const missing = await tool('practice_get_question', { question: 'Z99' });
+  assert.equal(missing.isError, true);
+  assert.equal(Number(db.raw.prepare('SELECT COUNT(*) n FROM mcp_audit WHERE client_id=?').get(client)!.n), 6);
+
+  // Refresh tokens rotate: the old one stops working after use.
+  const refresh = (token: string) => handleMcpRequest(new Request(`${origin}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: token, client_id: client }) }), env);
+  const renewed = await refresh(tokens.refresh_token);
+  assert.equal(renewed!.status, 200);
+  assert.equal((await refresh(tokens.refresh_token))!.status, 400);
+  const fresh = await renewed!.json() as { access_token: string };
+  assert.equal((await call({ jsonrpc: '2.0', id: 9, method: 'ping' }, fresh.access_token))!.status, 200);
+});
+
+test('a wrong PKCE verifier or redirect is refused', async () => {
+  const db = new TestDatabase(), store = new OAuthStore(db);
+  const { client_id } = await store.register({ client_name: 'x', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] });
+  const base = { response_type: 'code', client_id, code_challenge: await sha256('right'.repeat(10)), code_challenge_method: 'S256' };
+  await assert.rejects(store.issueCode({ ...base, redirect_uri: 'https://evil.example/cb' }));
+  const code = new URL(await store.issueCode({ ...base, redirect_uri: 'https://claude.ai/api/mcp/auth_callback' })).searchParams.get('code');
+  await assert.rejects(store.exchange({ grant_type: 'authorization_code', code, client_id, redirect_uri: 'https://claude.ai/api/mcp/auth_callback', code_verifier: 'wrong'.repeat(10) }));
+});
+
+test('full practice coverage: sets, import, templates, flags, plans, interviews, attempts, goal, export', async () => {
+  const db = new TestDatabase();
+  const { env, tokens } = await connect(db);
+  const tool = async (name: string, args: Record<string, unknown> = {}) => {
+    const response = await handleMcpRequest(post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, { authorization: `Bearer ${tokens.access_token}` }), env);
+    const { result } = await response!.json() as { result: { isError: boolean; structuredContent: Record<string, any>; content: { text: string }[] } };
+    assert.equal(result.isError, false, `${name}: ${result.content[0].text}`);
+    return result.structuredContent;
+  };
+  const set = await tool('practice_save_set', { name: 'Sony' });
+  await tool('practice_save_set', { set_id: set.id, name: 'Sony 面试' });
+  const source = '# 志望動機\nQ: なぜソニーですか\nCODE: A01\nA:\n技術×感動\n\nQ: 入社後にやりたいこと\nCODE: A02';
+  const preview = await tool('practice_import', { set_id: set.id, text: source });
+  assert.equal(preview.added, 2);
+  assert.equal(preview.imported, false);
+  assert.equal((await tool('practice_list_questions', { set_id: set.id })).total, 0);
+  assert.equal((await tool('practice_import', { set_id: set.id, text: source, preview: false })).imported, true);
+  const imports = (await tool('practice_import_history')).imports;
+  assert.equal(imports.length, 1);
+  assert.equal((await tool('practice_import_history', { import_id: imports[0].id })).changes.length, 2);
+
+  const overview = await tool('practice_overview');
+  assert.equal(overview.sets[0].name, 'Sony 面试');
+  const group = overview.groups[0];
+  await tool('practice_update_group', { group_id: group.id, name: '志望動機・入社後' });
+  await tool('practice_bulk_update', { questions: ['A01', 'A02'], starred: true });
+  assert.equal((await tool('practice_list_questions', { status: 'starred' })).total, 2);
+  await tool('practice_update_question', { question: 'A02', archived: true });
+  assert.equal((await tool('practice_list_questions')).total, 1);
+  await tool('practice_update_question', { question: 'A02', archived: false });
+  assert.equal((await tool('practice_find_codes', { codes: '- A02\n- A01 hello\nZ9' })).unmatched[0], 'Z9');
+
+  const template = await tool('practice_save_template', { name: '直前', codes: 'A01\nA02' });
+  await tool('practice_save_template', { template_id: template.id, name: '直前チェック', archived: true });
+  assert.equal((await tool('practice_overview')).templates.length, 0);
+  assert.equal((await tool('practice_overview', { include_archived: true })).templates[0].name, '直前チェック');
+
+  const plan = await tool('practice_add_plan', { day: '2026-12-10', title: '复习', codes: 'A01' });
+  await tool('practice_update_plan', { plan_id: plan.id, day: '2026-12-11', done: true });
+  await tool('practice_update_plan', { plan_id: plan.id, archived: true });
+  await tool('practice_update_plan', { plan_id: plan.id, archived: false });
+  const plans = (await tool('practice_overview')).plans;
+  assert.equal(plans[0].day, '2026-12-11');
+  assert.equal(plans[0].done, true);
+
+  const interview = await tool('practice_add_interview', { company: 'Sony', day: '2099-01-10' });
+  await tool('practice_update_interview', { interview_id: interview.id, stage: '二次面接', archived: true });
+  const archived = (await tool('practice_overview', { include_archived: true })).interviews[0];
+  assert.equal(archived.stage, '二次面接');
+  assert.equal(archived.archived, true);
+
+  const attempt = await tool('practice_record', { question: 'A01', note: '只记录练习' });
+  await tool('practice_update_attempt', { question: 'A01', attempt_id: attempt.attempt_id, rating: 'fluent', hidden: true });
+  assert.equal((await tool('practice_get_question', { question: 'A01' })).history.length, 0);
+  await tool('practice_set_goal', { goal: 12 });
+  assert.equal((await tool('practice_overview')).daily_goal, 12);
+  assert.match((await tool('practice_export', { set_ids: [set.id] })).markdown, /なぜソニーですか/u);
+});

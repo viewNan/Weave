@@ -56,6 +56,27 @@ Worker preview, keep `ACCESS_LOCAL_BYPASS=true` in `.dev.vars`, run
 Without `--local-upstream`, Wrangler presents requests as the production
 hostname and the bypass does not apply.
 
+## MCP connector (AI access to practice)
+
+External AI apps (Claude desktop and claude.ai, Claude Code, Codex, ChatGPT developer mode) connect to
+`https://<your-domain>/mcp` and manage the practice bank through tools. Code lives in `features/mcp/`.
+
+- **Connect**: add the URL as a custom connector (or `claude mcp add --transport http weave <url>`,
+  `codex mcp add weave --url <url>`). The app registers itself, opens `/console/connect` behind Access,
+  and you click 批准连接. Tokens: access 1 hour, refresh 30 days, rotated on use, stored only as hashes.
+- **Tools** (all practice): overview, list/find/get questions, record practice with feedback, add and edit
+  questions (move, star, archive, reorder), bulk star/archive, sets, categories, import with preview and
+  import history, templates, review plans, interviews, attempt edits (hide instead of delete), daily goal,
+  Markdown export. Nothing deletes: archiving is always reversible.
+- **How the AI learns to use it**: the server sends usage instructions on connect (`instructions` in
+  `features/mcp/http.ts`) and every tool has a description. Edit those to change its behaviour.
+- **Audit**: each tool call adds a row to `mcp_audit` (client, tool, success; no arguments).
+  To cut off every client: `DELETE FROM mcp_tokens` with `wrangler d1 execute ... --remote`.
+- **Optional fixed token**: a `WEAVE_MCP_TOKEN` secret of 32+ characters is accepted as a Bearer token
+  for scripts. Leave it unset to allow OAuth only.
+- Paths `/mcp`, `/oauth/*` and `/.well-known/*` are not in the Access application; they check their own
+  tokens. Migration: `0023_mcp_oauth.sql`.
+
 ## Cloudflare Workers deployment spike
 
 Actual deployment configuration is local-only and ignored by Git. Copy

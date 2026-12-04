@@ -1,0 +1,128 @@
+// MCP over Streamable HTTP (stateless, JSON responses) plus the OAuth endpoints the clients discover.
+// worker.mjs calls this before the Access guard: every path here checks its own credentials,
+// and the approval page (/console/connect) stays behind Access.
+import { PracticeError } from '../practice/domain.ts';
+import { PracticeService, type PracticeDatabase } from '../practice/service.ts';
+import { OAuthError, OAuthStore, SCOPE, sha256 } from './oauth.ts';
+import { tools } from './tools.ts';
+
+export type McpEnv = { PUSH_SUBSCRIPTIONS_DB?: unknown; WEAVE_MCP_TOKEN?: string };
+type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
+
+const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Expose-Headers': 'www-authenticate, mcp-session-id' };
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  Response.json(body, { status, headers: { 'Cache-Control': 'no-store', ...cors, ...headers } });
+const paths = new Set(['/mcp', '/oauth/register', '/oauth/token', '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp', '/.well-known/openid-configuration']);
+
+export function isMcpPath(pathname: string) { return paths.has(pathname); }
+
+const instructions = `Weave is the owner's personal site. These tools manage the interview-practice bank for Japanese job hunting.
+
+Structure: sets (question banks) contain categories (groups), which contain questions. Each question has a fixed number (Q0001), an optional own code (A01; deep dives put S before the category letter, e.g. SA01), a prompt, an outline (key points), a script (model answer), a type label and a reference link. Any tool that takes "question" accepts the id, the own code or the Q-number.
+
+Progress: each practice attempt is rated fluent, shaky or unknown. Every fluent attempt adds 20 points; 100 means the question is passed. The study day starts at 04:00 Japan time.
+
+How to work:
+- Start with practice_overview to learn set, category, plan, interview and template ids.
+- Practising an answer: show the prompt (practice_get_question), let the user answer, give feedback on structure (conclusion first, STAR), concreteness and natural Japanese, then save the answer and feedback with practice_record and a fair rating. Ask the user which rating fits if unsure.
+- Bulk content: use practice_import with preview first, show the user the summary, then import with preview=false.
+- Nothing can be deleted. To remove something, archive it (archived=true); archiving can always be undone with archived=false. Attempts are hidden instead of deleted.
+- Never invent personal experiences, research results or practice that did not happen. Confirm with the user before changing many questions, archiving, or overwriting model answers.
+- Reply to the user in the language they use.`;
+
+async function body(request: Request): Promise<Record<string, unknown>> {
+  const type = request.headers.get('content-type') ?? '';
+  if (type.includes('application/json')) return await request.json() as Record<string, unknown>;
+  return Object.fromEntries(new URLSearchParams(await request.text()));
+}
+
+/** A matching WEAVE_MCP_TOKEN secret is a fixed fallback credential; otherwise the token must come from OAuth. */
+async function authenticate(request: Request, env: McpEnv, store: OAuthStore) {
+  const header = request.headers.get('authorization') ?? '';
+  const token = /^Bearer\s+(.+)$/iu.exec(header)?.[1]?.trim();
+  if (!token) return null;
+  if (env.WEAVE_MCP_TOKEN && env.WEAVE_MCP_TOKEN.length >= 32 && await sha256(token) === await sha256(env.WEAVE_MCP_TOKEN)) return 'static-token';
+  return store.verify(token);
+}
+
+async function rpc(message: Rpc, service: PracticeService, store: OAuthStore, clientId: string) {
+  const reply = (result: unknown) => ({ jsonrpc: '2.0', id: message.id ?? null, result });
+  const error = (code: number, text: string) => ({ jsonrpc: '2.0', id: message.id ?? null, error: { code, message: text } });
+  switch (message.method) {
+    case 'initialize': {
+      const asked = String(message.params?.protocolVersion ?? '');
+      return reply({ protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0], capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'weave', title: 'Weave', version: '0.1.0' }, instructions });
+    }
+    case 'ping': return reply({});
+    case 'tools/list': return reply({ tools: tools.map(({ run: _run, ...tool }) => tool) });
+    case 'tools/call': {
+      const name = String(message.params?.name ?? ''), tool = tools.find(entry => entry.name === name);
+      if (!tool) return error(-32602, `Unknown tool: ${name}`);
+      const args = (message.params?.arguments ?? {}) as Record<string, unknown>;
+      try {
+        const result = await tool.run(service, args);
+        await store.audit(clientId, name, true);
+        return reply({ content: [{ type: 'text', text: JSON.stringify(result, null, 1) }], structuredContent: result, isError: false });
+      } catch (failure) {
+        await store.audit(clientId, name, false).catch(() => {});
+        // Practice errors are user-facing messages; anything else stays on the server.
+        const text = failure instanceof PracticeError ? failure.message : 'Weave 数据服务出错，请稍后重试。';
+        if (!(failure instanceof PracticeError)) console.error('MCP tool failed.', name, failure instanceof Error ? failure.name : 'UnknownError');
+        return reply({ content: [{ type: 'text', text }], isError: true });
+      }
+    }
+    default:
+      return message.method?.startsWith('notifications/') ? null : error(-32601, `Method not found: ${message.method}`);
+  }
+}
+
+export async function handleMcpRequest(request: Request, env: McpEnv): Promise<Response | null> {
+  const url = new URL(request.url);
+  if (!paths.has(url.pathname)) return null;
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  const origin = url.origin;
+
+  if (url.pathname === '/.well-known/oauth-authorization-server' || url.pathname === '/.well-known/openid-configuration') {
+    return json({ issuer: origin, authorization_endpoint: `${origin}/console/connect`, token_endpoint: `${origin}/oauth/token`,
+      registration_endpoint: `${origin}/oauth/register`, response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
+      code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'], scopes_supported: [SCOPE] });
+  }
+  if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) {
+    return json({ resource: `${origin}/mcp`, authorization_servers: [origin], scopes_supported: [SCOPE], bearer_methods_supported: ['header'], resource_name: 'Weave' });
+  }
+
+  const db = env.PUSH_SUBSCRIPTIONS_DB as PracticeDatabase | undefined;
+  if (!db) return json({ error: 'temporarily_unavailable' }, 503);
+  const store = new OAuthStore(db);
+
+  if (url.pathname === '/oauth/register' || url.pathname === '/oauth/token') {
+    if (request.method !== 'POST') return json({ error: 'invalid_request' }, 405);
+    try {
+      const input = await body(request);
+      return url.pathname === '/oauth/register' ? json(await store.register(input), 201) : json(await store.exchange(input));
+    } catch (failure) {
+      if (failure instanceof OAuthError) return json({ error: failure.code, error_description: failure.message }, failure.status);
+      console.error('MCP OAuth request failed.', failure instanceof Error ? failure.name : 'UnknownError');
+      return json({ error: 'server_error' }, 500);
+    }
+  }
+
+  // /mcp
+  const challenge = { 'WWW-Authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="${SCOPE}"` };
+  const clientId = await authenticate(request, env, store);
+  if (!clientId) return json({ error: 'invalid_token', error_description: 'Sign in to Weave to use this connector.' }, 401, challenge);
+  if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405, { Allow: 'POST' });
+
+  let payload: Rpc | Rpc[];
+  try { payload = await request.json() as Rpc | Rpc[]; }
+  catch { return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400); }
+  const service = new PracticeService(db);
+  if (Array.isArray(payload)) {
+    const replies = (await Promise.all(payload.map(message => rpc(message, service, store, clientId)))).filter(Boolean);
+    return replies.length ? json(replies) : new Response(null, { status: 202, headers: cors });
+  }
+  const reply = await rpc(payload, service, store, clientId);
+  return reply ? json(reply) : new Response(null, { status: 202, headers: cors });
+}

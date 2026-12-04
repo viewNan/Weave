@@ -160,7 +160,7 @@ export class PracticeService {
     let result;
     if (input.mode === 'move') result = await this.sql('UPDATE practice_plans SET day=?,updated_at=? WHERE id=?', planDay(input.day), now, id).run();
     else if (input.mode === 'done' || input.mode === 'undone') result = await this.sql('UPDATE practice_plans SET done=?,updated_at=? WHERE id=?', input.mode === 'done' ? 1 : 0, now, id).run();
-    else if (input.mode === 'archive') result = await this.sql('UPDATE practice_plans SET archived=1,updated_at=? WHERE id=?', now, id).run();
+    else if (input.mode === 'archive' || input.mode === 'restore') result = await this.sql('UPDATE practice_plans SET archived=?,updated_at=? WHERE id=?', input.mode === 'archive' ? 1 : 0, now, id).run();
     else throw new PracticeError('未知操作。');
     if (!result.meta.changes) throw new PracticeError('找不到计划。', 404);
     return { id };
