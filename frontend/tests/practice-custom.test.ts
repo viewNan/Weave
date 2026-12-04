@@ -5,7 +5,7 @@ import { parseCodeList, type PracticeItem } from '../features/practice/domain.ts
 const item = (id: string, code: string, question_number: number): PracticeItem => ({
   id, code, question_number, group_id: 'group', prompt: `Question ${id}`, outline: '', script: '', reference_url: '',
   question_type: '', starred: 0, archived: 0, sort_order: 0, revision: 0, today_count: 0, current_rating: null,
-  latest_id: null, latest_rating: null, last_rated_at: null, total_count: 0, fluent_count: 0, shaky_count: 0, unknown_count: 0,
+  latest_id: null, latest_rating: null, last_rated_at: null, total_count: 0, fluent_count: 0, shaky_count: 0, unknown_count: 0, scored_count: 0,
 });
 const items = [item('a', 'E01', 1), item('b', 'SA01', 12), item('c', '', 3)];
 

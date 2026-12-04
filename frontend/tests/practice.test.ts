@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test from 'node:test';
-import { displayCode, filterItems, fluentProgress, normalized, PracticeError, practicePriority, practiceQueue, questionCode, reorderQueue, studyDay, nextStudyDayDelay, type PracticeItem, type Rating } from '../features/practice/domain.ts';
+import { displayCode, displayCodeList, filterItems, scoredFluentCount, storedCodeList, fluentProgress, normalized, PracticeError, practicePriority, practiceQueue, questionCode, reorderQueue, studyDay, nextStudyDayDelay, type PracticeItem, type Rating } from '../features/practice/domain.ts';
 import { fieldLimits, itemBody, itemUpdateBody, validateField } from '../features/practice/item-edit.ts';
 import { parseImport } from '../features/practice/import-format.ts';
 import { exportMarkdown } from '../features/practice/export.ts';
@@ -37,7 +37,9 @@ test('templates persist globally, retry safely, and only rename or soft archive'
   const before = await service.exportSnapshot();
   await service.execute(create); await service.execute(create);
   const first = (await service.dashboard(setId)).templates;
-  assert.equal(first.length, 1); assert.equal(first[0].source, source); assert.equal(first[0].name, 'Daily');
+  // Lines that name one question are stored as its Q-number; other lines stay as typed.
+  const stored = '  A01\n\nQ0002\n';
+  assert.equal(first.length, 1); assert.equal(first[0].source, stored); assert.equal(first[0].name, 'Daily');
   assert.equal(first[0].archived, 0); assert.equal(first[0].created_at, first[0].updated_at);
   const other = await service.saveSet({ name: 'Other' });
   const device = new PracticeService(db, () => new Date('2026-12-02T00:00:00Z'));
@@ -45,11 +47,11 @@ test('templates persist globally, retry safely, and only rename or soft archive'
   await device.execute({ action: 'template', mode: 'rename', id, name: 'Renamed', source: 'ignored' });
   await device.execute({ action: 'template', mode: 'archive', id, source: 'ignored', name: 'ignored' });
   const archived = (await service.dashboard()).templates[0];
-  assert.equal(archived.name, 'Renamed'); assert.equal(archived.source, source); assert.equal(archived.archived, 1);
+  assert.equal(archived.name, 'Renamed'); assert.equal(archived.source, stored); assert.equal(archived.archived, 1);
   assert.equal(archived.created_at, first[0].created_at); assert.equal(archived.updated_at, '2026-12-02T00:00:00.000Z');
   await device.execute({ action: 'template', mode: 'restore', id });
   const restored = (await service.dashboard()).templates;
-  assert.equal(restored.length, 1); assert.equal(restored[0].archived, 0); assert.equal(restored[0].source, source);
+  assert.equal(restored.length, 1); assert.equal(restored[0].archived, 0); assert.equal(restored[0].source, stored);
   const after = await service.exportSnapshot(setId);
   assert.deepEqual(after.items, before.items); assert.deepEqual(after.attempts, before.attempts);
   assert.ok(!('templates' in after));
@@ -108,7 +110,7 @@ async function fixture(t: { after: (fn: () => void) => void }) {
     const item = await fresh();
     return service.record({ itemId: item.id, revision: item.revision, day: studyDay(now), mode, rating, id });
   };
-  return { db, service, setId: String(setId), fresh, record, setNow: (value: string) => { now = new Date(value); } };
+  return { db, service, setId: String(setId), fresh, record, setNow: (value: string) => { now = new Date(value); }, advance: (hours: number) => { now = new Date(now.getTime() + hours * 3_600_000); } };
 }
 
 test('study days use Tokyo 04:00 across midnight, year changes and offsets', () => {
@@ -259,10 +261,10 @@ test('manual content editing, ordering and archive restore retain whole outlines
 });
 
 test('whole-history counters and positive progress derive from valid attempts, including unrated ones', async t => {
-  const { fresh, record, service } = await fixture(t);
+  const { fresh, record, service, advance } = await fixture(t);
   const sequence = ['fluent', 'unknown', 'fluent', 'shaky', 'unknown', 'fluent', 'unknown', 'shaky', 'fluent', 'unknown', 'unknown'];
   for (const [index, value] of sequence.entries()) {
-    if (index) await record('again');
+    if (index) { advance(2); await record('again'); }
     await record('rate', value);
   }
   let item = await fresh();
@@ -291,8 +293,8 @@ test('rating corrections, undo, deletion and restoration recalculate points with
 });
 
 test('points cap at 100; later failed attempts preserve points and change status to review', async t => {
-  const { fresh, record } = await fixture(t);
-  for (let index = 0; index < 6; index++) { if (index) await record('again'); await record('rate', 'fluent'); }
+  const { fresh, record, advance } = await fixture(t);
+  for (let index = 0; index < 6; index++) { if (index) { advance(2); await record('again'); } await record('rate', 'fluent'); }
   assert.deepEqual(fluentProgress(await fresh()), { score: 100, filled: 5, remaining: 0, status: 'passed' });
   await record('again'); await record('rate', 'unknown');
   assert.deepEqual(fluentProgress(await fresh()), { score: 100, filled: 5, remaining: 0, status: 'review' });
@@ -315,7 +317,7 @@ test('focus queues prioritize weak ratings when shuffled, keep bank order otherw
 });
 
 test('list filters combine category, status and search over codes and scripts', () => {
-  const make = (id: string, group_id: string, starred: number, fluent_count: number) => ({ id, group_id, starred, fluent_count, code: id.toUpperCase(), question_number: 7, prompt: 'p', outline: '', script: id === 'b' ? 'spoken draft' : '' }) as PracticeItem;
+  const make = (id: string, group_id: string, starred: number, fluent_count: number) => ({ id, group_id, starred, fluent_count, scored_count: fluent_count, code: id.toUpperCase(), question_number: 7, prompt: 'p', outline: '', script: id === 'b' ? 'spoken draft' : '' }) as PracticeItem;
   const bank = [make('a', 'x', 1, 5), make('b', 'x', 0, 4), make('c', 'y', 1, 0)];
   const ids = (...args: [string, 'all' | 'starred' | 'unfinished', string]) => filterItems(bank, ...args).map(item => item.id);
   assert.deepEqual(ids('x', 'all', ''), ['a', 'b']);
@@ -688,4 +690,31 @@ test('interviews and plans persist, retry safely, validate dates and archive ins
   await service.execute({ action: 'plan', mode: 'archive', id: plan.id });
   assert.equal((await service.dashboard(setId)).plans.length, 0);
   await assert.rejects(service.execute({ action: 'plan', mode: 'done', id: 'missing' }), /找不到计划/);
+});
+
+test('a fluent answer scores only 1.5 hours or more after the last scoring answer', async t => {
+  const { fresh, record, advance } = await fixture(t);
+  await record('rate', 'fluent');
+  advance(1); await record('again'); await record('rate', 'fluent');
+  let item = await fresh();
+  assert.equal(item.fluent_count, 2); assert.equal(item.scored_count, 1); assert.equal(fluentProgress(item).score, 20);
+  // Measured from the last answer that scored, so practising every hour still scores every other time.
+  advance(1); await record('again'); await record('rate', 'fluent');
+  item = await fresh(); assert.equal(item.scored_count, 2); assert.equal(fluentProgress(item).score, 40);
+  advance(1); await record('again'); await record('rate', 'fluent');
+  assert.equal((await fresh()).scored_count, 2);
+  assert.equal(scoredFluentCount([
+    { rating: 'fluent', created_at: '2026-12-01T00:00:00Z', deleted: 0 }, { rating: 'fluent', created_at: '2026-12-01T00:30:00Z', deleted: 1 },
+    { rating: 'shaky', created_at: '2026-12-01T01:00:00Z', deleted: 0 }, { rating: 'fluent', created_at: '2026-12-01T01:30:00Z', deleted: 0 },
+    { rating: 'fluent', created_at: '2026-12-01T02:00:00Z', deleted: 0 }, { rating: 'fluent', created_at: '2026-12-01T03:00:00Z', deleted: 0 },
+  ]), 3);
+});
+
+test('saved code lists store Q-numbers and show own codes', () => {
+  const refs = [{ code: 'A01', question_number: 1 }, { code: 'B01', question_number: 2 }, { code: 'B01', question_number: 3, hidden: true },
+    { code: 'C01', question_number: 4 }, { code: 'C01', question_number: 5 }, { code: '', question_number: 6 }];
+  // A01 is unique; B01 has one visible copy; C01 is ambiguous and stays as typed; unknown lines stay too.
+  assert.equal(storedCodeList('- A01 自己紹介\nb01\nC01\nQ0006\nX99\n', refs), 'Q0001\nQ0002\nC01\nQ0006\nX99\n');
+  // Display swaps back only codes that are unique, so saving the shown text again gives the same Q-numbers.
+  assert.equal(displayCodeList('Q0001\nQ0002\nQ0004\nQ0006\nX99', refs), 'A01\nQ0002\nQ0004\nQ0006\nX99');
 });

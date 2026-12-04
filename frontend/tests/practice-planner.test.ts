@@ -5,7 +5,7 @@ import { addDays, daysBetween, planDay, planItems, PracticeError, type PracticeI
 const item = (id: string, code: string, group_id: string, question_number: number): PracticeItem => ({
   id, code, question_number, group_id, prompt: id, outline: '', script: '', reference_url: '',
   question_type: '', starred: 0, archived: 0, sort_order: 0, revision: 0, today_count: 0, current_rating: null,
-  latest_id: null, latest_rating: null, last_rated_at: null, total_count: 0, fluent_count: 0, shaky_count: 0, unknown_count: 0,
+  latest_id: null, latest_rating: null, last_rated_at: null, total_count: 0, fluent_count: 0, shaky_count: 0, unknown_count: 0, scored_count: 0,
 });
 const items = [item('deep', 'SA01', 'a', 1), item('a1', 'A01', 'a', 2), item('b1', 'B01', 'b', 3), item('c1', 'C01', 'c', 4)];
 const groups = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];

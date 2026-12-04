@@ -12,6 +12,18 @@ export const ratingLabels = { fluent: '流畅', shaky: '卡顿', unknown: '不�
 export const FLUENT_POINTS = 20;
 export const PASS_SCORE = 100;
 export const PASS_COUNT = PASS_SCORE / FLUENT_POINTS;
+/** A fluent answer scores only when the last answer that scored for that question is at least this long ago. */
+export const FLUENT_GAP_HOURS = 1.5;
+/** Fluent answers that score, oldest first: drilling one question back to back adds points once. */
+export function scoredFluentCount(attempts: Pick<Attempt, 'rating' | 'created_at' | 'deleted'>[]) {
+  let previous = -Infinity, count = 0;
+  for (const attempt of attempts) {
+    if (attempt.deleted || attempt.rating !== 'fluent') continue;
+    const at = Date.parse(attempt.created_at);
+    if (at - previous >= FLUENT_GAP_HOURS * 3_600_000) { count++; previous = at; }
+  }
+  return count;
+}
 export const DEFAULT_DAILY_GOAL = 5;
 export const MAX_SCRIPT = 100_000;
 export type PracticeSet = { id: string; name: string };
@@ -23,6 +35,8 @@ export type PracticeItem = {
   sort_order: number; revision: number; today_count: number; current_rating: Rating | null;
   latest_id: string | null; latest_rating: Rating | null; last_rated_at: string | null;
   total_count: number; fluent_count: number; shaky_count: number; unknown_count: number;
+  /** Fluent answers that count towards progress (see FLUENT_GAP_HOURS); fluent_count is every fluent answer. */
+  scored_count: number;
 };
 /** `setId` is the first selected set (target for import and management); `setIds` is the whole selection. */
 export type PracticeTemplate = { id: string; name: string; source: string; archived: number; created_at: string; updated_at: string };
@@ -58,6 +72,37 @@ export function parseCodeList(source: string, items: PracticeItem[]) {
   return { matched, unmatched };
 }
 
+type CodeRef = Pick<PracticeItem, 'code' | 'question_number'> & { hidden?: boolean };
+const cleanCodeLine = (line: string) => line.trim().replace(/^(?:[-*•]\s+|\d+[.)、]\s*)/u, '').trim();
+/** Saved code lists (templates, plans, interviews) keep the fixed Q-number, so renaming or moving a question never
+ *  breaks them. A line is rewritten only when it points at exactly one question (a visible one wins over archived
+ *  copies); anything else stays as typed. */
+export function storedCodeList(source: string, items: CodeRef[]) {
+  const resolve = (token: string) => {
+    const key = token.toLowerCase();
+    const byNumber = items.find(item => questionCode(item).toLowerCase() === key);
+    if (byNumber) return byNumber;
+    const byCode = items.filter(item => item.code.toLowerCase() === key), visible = byCode.filter(item => !item.hidden);
+    return byCode.length === 1 ? byCode[0] : visible.length === 1 ? visible[0] : null;
+  };
+  return source.split(/\r?\n/u).map(line => {
+    const cleaned = cleanCodeLine(line);
+    if (!cleaned || cleaned.startsWith('```')) return line;
+    const item = resolve(cleaned) ?? resolve(cleaned.split(/[\s:：,，]/u)[0]);
+    return item ? questionCode(item) : line;
+  }).join('\n');
+}
+/** The editable form of a saved code list: Q-number lines show the question's own code when it has one.
+ *  A code shared by several questions keeps the Q-number, so saving the list again cannot pick the wrong one. */
+export function displayCodeList(source: string, items: Pick<PracticeItem, 'code' | 'question_number'>[]) {
+  const byNumber = new Map(items.map(item => [questionCode(item).toLowerCase(), item])), uses = new Map<string, number>();
+  for (const item of items) if (item.code) uses.set(item.code.toLowerCase(), (uses.get(item.code.toLowerCase()) ?? 0) + 1);
+  return source.split(/\r?\n/u).map(line => {
+    const item = byNumber.get(line.trim().toLowerCase());
+    return item?.code && uses.get(item.code.toLowerCase()) === 1 ? item.code : line;
+  }).join('\n');
+}
+
 export function planGroupIds(plan: Pick<PracticePlan, 'group_ids'>): string[] {
   try { const ids = JSON.parse(plan.group_ids); return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []; } catch { return []; }
 }
@@ -76,8 +121,8 @@ export function planDay(value: unknown) {
   return value;
 }
 
-export function fluentProgress(item: Pick<PracticeItem, 'fluent_count' | 'current_rating'>) {
-  const score = Math.min(PASS_SCORE, item.fluent_count * FLUENT_POINTS);
+export function fluentProgress(item: Pick<PracticeItem, 'scored_count' | 'current_rating'>) {
+  const score = Math.min(PASS_SCORE, item.scored_count * FLUENT_POINTS);
   return { score, filled: score / FLUENT_POINTS, remaining: Math.max(0, Math.ceil((PASS_SCORE - score) / FLUENT_POINTS)),
     status: score < PASS_SCORE ? 'learning' : item.current_rating === 'fluent' ? 'passed' : 'review' } as const;
 }
@@ -98,7 +143,7 @@ export function listItems(items: PracticeItem[], groups: Pick<PracticeGroup, 'id
 export function filterItems(items: PracticeItem[], groupId: string, status: StatusFilter, search: string) {
   const query = search.trim().toLocaleLowerCase();
   return items.filter(item => (!groupId || item.group_id === groupId) &&
-    (status === 'all' || status === 'starred' && !!item.starred || status === 'unfinished' && item.fluent_count < PASS_COUNT) &&
+    (status === 'all' || status === 'starred' && !!item.starred || status === 'unfinished' && item.scored_count < PASS_COUNT) &&
     (!query || `${item.code}\n${questionCode(item)}\n${item.prompt}\n${item.question_type}\n${item.outline}\n${item.script}`.toLocaleLowerCase().includes(query)));
 }
 

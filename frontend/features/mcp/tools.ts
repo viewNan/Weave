@@ -1,5 +1,5 @@
 // Practice tools for the MCP connector. They only read, add and edit: nothing here deletes, archives or bulk-changes.
-import { displayCode, fluentProgress, isDeepDive, parseCodeList, planGroupIds, PracticeError, questionCode, studyDay, type PracticeInterview, type PracticeItem, type PracticePlan } from '../practice/domain.ts';
+import { displayCode, displayCodeList, fluentProgress, isDeepDive, parseCodeList, planGroupIds, PracticeError, questionCode, studyDay, type PracticeInterview, type PracticeItem, type PracticePlan } from '../practice/domain.ts';
 import { exportMarkdown } from '../practice/export.ts';
 import { importInstructions } from '../practice/import-format.ts';
 import type { PracticeService } from '../practice/service.ts';
@@ -22,19 +22,38 @@ async function bank(service: PracticeService) {
   return service.dashboard(sets.map(set => set.id));
 }
 /** Finds a question by its id, its own code or its Q-number, across all sets. */
-async function findItem(service: PracticeService, ref: unknown, loaded?: Awaited<ReturnType<typeof bank>>) {
+type Bank = Awaited<ReturnType<typeof bank>>;
+/** A question is hidden when it or its category is archived. Archiving a category leaves the questions' own flag alone,
+ *  so restoring the category brings back exactly the questions that were visible before. */
+function hidden(item: PracticeItem, all: Bank) { return !!item.archived || !!all.groups.find(group => group.id === item.group_id)?.archived; }
+/** Finds a question by its id, its Q-number (both unique everywhere) or its own code (unique only inside one set). */
+async function findItem(service: PracticeService, ref: unknown, loaded?: Bank) {
   if (typeof ref !== 'string' || !ref.trim()) throw new PracticeError('请提供题目 id 或编号。');
   const all = loaded ?? await bank(service), key = ref.trim().toLowerCase();
-  const item = all.items.find(entry => entry.id === ref.trim()) ?? all.items.find(entry => entry.code.toLowerCase() === key)
-    ?? all.items.find(entry => questionCode(entry).toLowerCase() === key);
-  if (!item) throw new PracticeError(`找不到题目 ${ref}。`, 404);
-  return { item, all };
+  const exact = all.items.find(entry => entry.id === ref.trim()) ?? all.items.find(entry => questionCode(entry).toLowerCase() === key);
+  if (exact) return { item: exact, all };
+  const byCode = all.items.filter(entry => entry.code.toLowerCase() === key);
+  // Prefer the visible one when an archived copy shares the code; otherwise refuse to guess.
+  const candidates = byCode.length > 1 ? byCode.filter(entry => !hidden(entry, all)) : byCode;
+  if (candidates.length === 1) return { item: candidates[0], all };
+  if (byCode.length > 1) throw new PracticeError(`编号 ${ref} 在多个题库里都有：${byCode.map(entry => `${place(entry, all)} 的 ${questionCode(entry)}`).join('、')}。请改用 Q 编号。`, 409);
+  throw new PracticeError(`找不到题目 ${ref}。`, 404);
 }
-function summary(item: PracticeItem, groups: Map<string, string>) {
-  const progress = fluentProgress(item);
-  return { id: item.id, code: displayCode(item), group: groups.get(item.group_id) ?? '', prompt: clip(item.prompt, 200),
+function place(item: PracticeItem, all: Bank) {
+  const group = all.groups.find(entry => entry.id === item.group_id);
+  return `${all.sets.find(set => set.id === group?.set_id)?.name ?? ''}／${group?.name ?? ''}`;
+}
+function summary(item: PracticeItem, all: Bank) {
+  const progress = fluentProgress(item), group = all.groups.find(entry => entry.id === item.group_id);
+  return { id: item.id, code: displayCode(item), number: questionCode(item), set: all.sets.find(set => set.id === group?.set_id)?.name ?? '',
+    group: group?.name ?? '', group_archived: !!group?.archived, prompt: clip(item.prompt, 200),
     type: item.question_type, deep_dive: isDeepDive(item.code), starred: !!item.starred, archived: !!item.archived,
     rating: item.current_rating, practiced: item.total_count, progress: `${progress.score}/100`, has_script: !!item.script };
+}
+/** Codes in a saved template or plan that no longer lead to a visible question. */
+function staleCodes(source: string, all: Bank) {
+  const visible = all.items.filter(item => !hidden(item, all));
+  return displayCodeList(parseCodeList(source, visible).unmatched.join('\n'), all.items).split('\n').filter(Boolean);
 }
 
 export const tools: Tool[] = [
@@ -50,11 +69,12 @@ export const tools: Tool[] = [
         groups: all.groups.filter(group => everything || !group.archived).map(group => ({ id: group.id, set_id: group.set_id, name: group.name, archived: !!group.archived,
           questions: all.items.filter(item => item.group_id === group.id && !item.archived).length })),
         practiced_today: all.items.filter(item => item.today_count > 0).length,
-        plans: all.plans.map(plan => ({ id: plan.id, day: plan.day, title: plan.title, done: !!plan.done, group_ids: planGroupIds(plan), codes: plan.source })),
+        plans: all.plans.map(plan => ({ id: plan.id, day: plan.day, title: plan.title, done: !!plan.done, group_ids: planGroupIds(plan), codes: displayCodeList(plan.source, all.items),
+          missing_codes: staleCodes(plan.source, all), archived_groups: planGroupIds(plan).filter(id => !all.groups.some(group => group.id === id && !group.archived)) })),
         interviews: all.interviews.filter(entry => everything || (!entry.archived && entry.day >= all.day))
-          .map(entry => ({ id: entry.id, company: entry.company, stage: entry.stage, day: entry.day, archived: !!entry.archived, note: clip(entry.note, 300) })),
+          .map(entry => ({ id: entry.id, company: entry.company, stage: entry.stage, day: entry.day, archived: !!entry.archived, note: clip(entry.note, 300), codes: displayCodeList(entry.source, all.items) })),
         templates: all.templates.filter(entry => everything || !entry.archived)
-          .map(entry => ({ id: entry.id, name: entry.name, archived: !!entry.archived, codes: entry.source })),
+          .map(entry => ({ id: entry.id, name: entry.name, archived: !!entry.archived, codes: displayCodeList(entry.source, all.items), missing_codes: staleCodes(entry.source, all) })),
       };
     },
   },
@@ -64,19 +84,19 @@ export const tools: Tool[] = [
     inputSchema: schema({
       set_id: str('Only this set.'), group_id: str('Only this category.'), search: str('Text to look for in code, prompt, type, outline or script.'),
       status: { type: 'string', enum: ['all', 'starred', 'unfinished', 'weak'], description: 'weak = last rating shaky or unknown.' },
-      include_archived: { type: 'boolean' }, limit: { type: 'integer', minimum: 1, maximum: 300 }, offset: { type: 'integer', minimum: 0 },
+      include_archived: { type: 'boolean', description: 'Also list archived questions and questions in archived categories.' }, limit: { type: 'integer', minimum: 1, maximum: 300 }, offset: { type: 'integer', minimum: 0 },
     }),
     async run(service, args) {
-      const all = await bank(service), groups = new Map(all.groups.map(group => [group.id, group.name]));
+      const all = await bank(service);
       const setGroups = typeof args.set_id === 'string' ? new Set(all.groups.filter(group => group.set_id === args.set_id).map(group => group.id)) : null;
       const query = typeof args.search === 'string' ? args.search.trim().toLowerCase() : '';
-      const matches = all.items.filter(item => (args.include_archived === true || !item.archived)
+      const matches = all.items.filter(item => (args.include_archived === true || !hidden(item, all))
         && (!setGroups || setGroups.has(item.group_id)) && (typeof args.group_id !== 'string' || item.group_id === args.group_id)
         && (args.status !== 'starred' || !!item.starred) && (args.status !== 'unfinished' || fluentProgress(item).status !== 'passed')
         && (args.status !== 'weak' || item.current_rating === 'shaky' || item.current_rating === 'unknown')
         && (!query || `${item.code}\n${questionCode(item)}\n${item.prompt}\n${item.question_type}\n${item.outline}\n${item.script}`.toLowerCase().includes(query)));
       const offset = Number(args.offset) || 0, limit = Math.min(300, Number(args.limit) || 100);
-      return { total: matches.length, offset, questions: matches.slice(offset, offset + limit).map(item => summary(item, groups)) };
+      return { total: matches.length, offset, questions: matches.slice(offset, offset + limit).map(item => summary(item, all)) };
     },
   },
   {
@@ -86,7 +106,7 @@ export const tools: Tool[] = [
     async run(service, args) {
       const { item, all } = await findItem(service, args.question);
       const history = (await service.history(item.id)).filter(entry => !entry.deleted).slice(0, Number(args.history_limit ?? 20));
-      return { ...summary(item, new Map(all.groups.map(group => [group.id, group.name]))), prompt: item.prompt, outline: item.outline,
+      return { ...summary(item, all), prompt: item.prompt, outline: item.outline,
         script: item.script, reference_url: item.reference_url, group_id: item.group_id,
         history: history.map(entry => ({ day: entry.study_day, rating: entry.rating, note: entry.note, at: entry.created_at })) };
     },
@@ -121,11 +141,11 @@ export const tools: Tool[] = [
   },
   {
     name: 'practice_update_question', title: '修改题目', annotations: { ...write, idempotentHint: true },
-    description: 'Edit a question. Fields left out stay as they are. Can also move it to another category of the same set, star it, archive or restore it, or change its position (0 = first). Each content change is kept in the site\'s content history.',
+    description: 'Edit a question. Fields left out stay as they are. Can also move it to another category (also in another set), star it, archive or restore it, or change its position (0 = first). Each content change is kept in the site\'s content history.',
     inputSchema: schema({
       question: str('Question id, own code or Q-number.'), prompt: str('New question text.'), outline: str('New key points.'),
       script: str('New model answer.'), code: str('New own code.'), question_type: str('New type label.'), reference_url: str('New http(s) link.'),
-      group_id: str('Move to this category (same set only).'), starred: { type: 'boolean' }, archived: { type: 'boolean', description: 'true archives (hides), false restores. Nothing is ever deleted.' },
+      group_id: str('Move to this category, in any set. Practice history, stars and the Q-number move with it; the own code must be free in the target set.'), starred: { type: 'boolean' }, archived: { type: 'boolean', description: 'true archives (hides), false restores. Nothing is ever deleted.' },
       position: { type: 'integer', minimum: 0, description: 'Sort position inside the category.' },
     }, ['question']),
     async run(service, args) {
@@ -158,9 +178,9 @@ export const tools: Tool[] = [
   {
     name: 'practice_add_interview', title: '添加面试', annotations: write,
     description: 'Add an upcoming interview so it shows with a countdown in today\'s plan.',
-    inputSchema: schema({ company: str('Company name.'), day: str('YYYY-MM-DD.'), stage: str('e.g. 一次面接.'), note: str('Notes, up to 2000 characters.') }, ['company', 'day']),
+    inputSchema: schema({ company: str('Company name.'), day: str('YYYY-MM-DD.'), stage: str('e.g. 一次面接.'), note: str('Notes, up to 2000 characters.'), codes: str('Questions to prepare, one code per line; the site shows how many are not passed yet.') }, ['company', 'day']),
     async run(service, args) {
-      return service.saveInterview({ mode: 'create', id: crypto.randomUUID(), company: args.company, day: args.day, stage: args.stage ?? '', note: args.note ?? '', source: '' });
+      return service.saveInterview({ mode: 'create', id: crypto.randomUUID(), company: args.company, day: args.day, stage: args.stage ?? '', note: args.note ?? '', source: args.codes ?? '' });
     },
   },
   {
@@ -182,9 +202,11 @@ export const tools: Tool[] = [
     description: 'Resolve a pasted list of question codes (one per line, bullets and trailing text allowed) to questions, in the given order. Use it to run a custom practice round.',
     inputSchema: schema({ codes: str('Codes, one per line.') }, ['codes']),
     async run(service, args) {
-      const all = await bank(service), groups = new Map(all.groups.map(group => [group.id, group.name]));
-      const { matched, unmatched } = parseCodeList(String(args.codes ?? ''), all.items);
-      return { questions: matched.map(item => summary(item, groups)), unmatched };
+      const all = await bank(service), source = String(args.codes ?? '');
+      // Only visible questions count; codes that point at archived ones are reported separately.
+      const { matched, unmatched } = parseCodeList(source, all.items.filter(item => !hidden(item, all)));
+      const archived = parseCodeList(unmatched.join('\n'), all.items.filter(item => hidden(item, all)));
+      return { questions: matched.map(item => summary(item, all)), archived: archived.matched.map(item => summary(item, all)), unmatched: archived.unmatched };
     },
   },
   {
@@ -264,16 +286,16 @@ export const tools: Tool[] = [
     name: 'practice_update_interview', title: '修改面试', annotations: { ...write, idempotentHint: true },
     description: 'Change an interview\'s company, stage, day or note, or archive/restore it. Fields left out stay as they are.',
     inputSchema: schema({
-      interview_id: str('Interview id.'), company: str('Company.'), stage: str('Stage.'), day: str('YYYY-MM-DD.'), note: str('Notes.'),
+      interview_id: str('Interview id.'), company: str('Company.'), stage: str('Stage.'), day: str('YYYY-MM-DD.'), note: str('Notes.'), codes: str('Questions to prepare, one code per line.'),
       archived: { type: 'boolean', description: 'true archives, false restores.' },
     }, ['interview_id']),
     async run(service, args) {
       const id = String(args.interview_id ?? '');
       const entry = (await service.dashboard()).interviews.find((value: PracticeInterview) => value.id === id);
       if (!entry) throw new PracticeError('找不到面试。', 404);
-      if (['company', 'stage', 'day', 'note'].some(key => args[key] !== undefined)) {
+      if (['company', 'stage', 'day', 'note', 'codes'].some(key => args[key] !== undefined)) {
         await service.saveInterview({ mode: 'update', id, company: args.company ?? entry.company, stage: args.stage ?? entry.stage,
-          day: args.day ?? entry.day, note: args.note ?? entry.note, source: entry.source });
+          day: args.day ?? entry.day, note: args.note ?? entry.note, source: args.codes ?? entry.source });
       }
       if (typeof args.archived === 'boolean') await service.saveInterview({ mode: args.archived ? 'archive' : 'restore', id });
       return { id };

@@ -5,13 +5,13 @@ import { Play, RotateCcw, Trash2 } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
 import { Textarea } from '../../../components/ui/textarea';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { fluentProgress, PASS_COUNT, ratingLabels, ratings, type Attempt, type PracticeGroup, type Rating, type PracticeItem } from '../domain';
+import { fluentProgress, PASS_COUNT, ratingLabels, ratings, type Attempt, type PracticeGroup, type PracticeSet, type Rating, type PracticeItem } from '../domain';
 import ItemFields, { EditableField, FieldError, TypeInput, type FieldEditor } from './ItemFields';
 import { ProgressDots, ratingColors, ratingIcons, StarButton } from './PracticeViews';
 
-export default function DetailContent({ item, attempts, busy, canPractice, fieldEditor, onStar, onRate, groups, footer, onPractice, onChange }: {
+export default function DetailContent({ item, attempts, busy, canPractice, fieldEditor, onStar, onRate, groups, sets = [], footer, onPractice, onChange }: {
   fieldEditor: FieldEditor; item: PracticeItem; attempts: Attempt[] | null; busy: boolean; canPractice: boolean; onStar: (item: PracticeItem) => void;
-  footer?: React.ReactNode; groups: PracticeGroup[]; onRate: (rating: Rating) => void; onPractice: () => void; onChange: (attemptId: string, changes: Record<string, unknown>) => void;
+  footer?: React.ReactNode; groups: PracticeGroup[]; sets?: PracticeSet[]; onRate: (rating: Rating) => void; onPractice: () => void; onChange: (attemptId: string, changes: Record<string, unknown>) => void;
 }) {
   const { t, language } = useLanguage(), [showDeleted, setShowDeleted] = useState(false);
   const dateTime = (value: string) => new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : 'zh-CN', { timeZone: 'Asia/Tokyo', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));
@@ -21,7 +21,9 @@ export default function DetailContent({ item, attempts, busy, canPractice, field
   return <>
     <div className="flex flex-wrap items-center justify-between gap-2"><EditableField item={item} field="code" editor={fieldEditor}/><div className="flex items-center gap-1">
       <StarButton item={item} busy={busy || !!fieldEditor.draft} onStar={onStar}/><Button className="h-11" disabled={busy || !canPractice} onClick={onPractice}><Play size={14}/>{t('练这一题')}</Button></div></div>
-    <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground"><label>{t('大分类')} <select aria-label={t('大分类')} className="ml-1 h-10 max-w-56 rounded-md border border-input bg-background px-3" value={fieldEditor.get('group_id')?.value ?? item.group_id} onChange={event => { fieldEditor.begin(item, 'group_id'); fieldEditor.change('group_id', event.target.value); void fieldEditor.save('group_id'); }}>{groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label><label className="flex items-center gap-2">{t('题目分类')}<div className="w-40" onBlur={() => { if (!fieldEditor.get('question_type')?.error) void fieldEditor.save('question_type'); }}><TypeInput value={fieldEditor.get('question_type')?.value ?? item.question_type} onChange={value => { fieldEditor.begin(item, 'question_type'); fieldEditor.change('question_type', value); void fieldEditor.save('question_type'); }}/></div></label></div>
+    <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground"><label>{t('大分类')} <select aria-label={t('大分类')} className="ml-1 h-10 max-w-56 rounded-md border border-input bg-background px-3" value={fieldEditor.get('group_id')?.value ?? item.group_id} onChange={event => { fieldEditor.begin(item, 'group_id'); fieldEditor.change('group_id', event.target.value); void fieldEditor.save('group_id'); }}>{new Set(groups.map(group => group.set_id)).size > 1
+      ? sets.filter(set => groups.some(group => group.set_id === set.id)).map(set => <optgroup key={set.id} label={set.name}>{groups.filter(group => group.set_id === set.id).map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</optgroup>)
+      : groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label><label className="flex items-center gap-2">{t('题目分类')}<div className="w-40" onBlur={() => { if (!fieldEditor.get('question_type')?.error) void fieldEditor.save('question_type'); }}><TypeInput value={fieldEditor.get('question_type')?.value ?? item.question_type} onChange={value => { fieldEditor.begin(item, 'question_type'); fieldEditor.change('question_type', value); void fieldEditor.save('question_type'); }}/></div></label></div>
     <FieldError field="group_id" editor={fieldEditor}/>
     <FieldError field="question_type" editor={fieldEditor}/>
     <ItemFields item={item} editor={fieldEditor} busy={busy}/>

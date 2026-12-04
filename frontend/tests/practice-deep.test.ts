@@ -5,7 +5,7 @@ import { parseImport } from '../features/practice/import-format.ts';
 import { planImport } from '../features/practice/import-plan.ts';
 
 const group = (id: string, name: string, archived = 0): PracticeGroup => ({ id, name, archived, set_id: 'sample', sort_order: 0 });
-const item = (id: string, group_id: string, code: string): PracticeItem => ({ id, group_id, code, prompt: `Fictional ${id}`, question_number: 1, outline: '', script: '', question_type: '', reference_url: '', archived: 0, starred: 1, sort_order: 0, revision: 1, today_count: 0, current_rating: null, latest_id: null, latest_rating: null, last_rated_at: null, total_count: 0, fluent_count: 0, shaky_count: 0, unknown_count: 0 });
+const item = (id: string, group_id: string, code: string): PracticeItem => ({ id, group_id, code, prompt: `Fictional ${id}`, question_number: 1, outline: '', script: '', question_type: '', reference_url: '', archived: 0, starred: 1, sort_order: 0, revision: 1, today_count: 0, current_rating: null, latest_id: null, latest_rating: null, last_rated_at: null, total_count: 0, fluent_count: 0, shaky_count: 0, unknown_count: 0, scored_count: 0 });
 const dashboard = (groups: PracticeGroup[], items: PracticeItem[] = []): Dashboard => ({ interviews: [], plans: [], templates: [], groups, items, sets: [{ id: 'sample', name: 'Fictional set' }], setId: 'sample', setIds: ['sample'], day: '2026-12-01', dailyGoal: 5 });
 const plain = (code: string) => `${code}\nFictional ${code}\n经历行动型`;
 

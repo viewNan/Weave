@@ -9,10 +9,9 @@ import { Dialog } from '../../../components/ui/dialog';
 import { DropdownMenu, DropdownMenuItem } from '../../../components/ui/dropdown-menu';
 import { Input } from '../../../components/ui/input';
 import { Switch } from '../../../components/ui/switch';
-import { TabsList, TabsTrigger } from '../../../components/ui/tabs';
 import { Textarea } from '../../../components/ui/textarea';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { filterItems, isDeepDive, listItems, displayCode, parseCodeList, ratingLabels, studyDay, type Rating, MAX_SCRIPT, nextStudyDayDelay, practiceQueue, type Attempt, type Dashboard, type PracticeInterview, type ImportChange, type PracticeGroup, type PracticeItem, type StatusFilter } from '../domain';
+import { filterItems, isDeepDive, listItems, displayCode, displayCodeList, parseCodeList, ratingLabels, studyDay, type Rating, MAX_SCRIPT, nextStudyDayDelay, practiceQueue, type Attempt, type Dashboard, type PracticeInterview, type ImportChange, type PracticeGroup, type PracticeItem, type StatusFilter } from '../domain';
 import { exportMarkdown, type PracticeExportSnapshot } from '../export';
 import { importInstructions, parseImport, type ImportResult } from '../import-format';
 import DetailContent from './DetailContent';
@@ -165,6 +164,7 @@ export default function PracticeWorkspace() {
   const listContent = deep ? contentItems : contentItems.filter(item => !isDeepDive(item.code));
   const listGroups = activeGroups.filter(group => listContent.some(item => item.group_id === group.id));
   const selectedCategory = listGroups.some(group => group.id === categoryId) ? categoryId : '';
+  const categoryOption = (group: { id: string; name: string }) => <option key={group.id} value={group.id}>{group.name}（{listContent.filter(item => item.group_id === group.id).length}）</option>;
   const visible = filterItems(listContent, selectedCategory, status, search);
   const picked = visible.filter(item => selected?.has(item.id));
   const detailItem = data?.items.find(item => item.id === detailId);
@@ -255,9 +255,14 @@ export default function PracticeWorkspace() {
         </div>
       </header>
       <div className="flex flex-col gap-2">
-        <div className="min-w-0"><TabsList role="group" aria-label={t('筛选大分类')} className="h-auto w-full max-w-full !justify-start gap-x-1 overflow-x-auto overflow-y-hidden rounded-none border-b [scrollbar-width:none] !bg-transparent !p-0">{[{ id: '', name: t('全部') }, ...listGroups].map(group => <TabsTrigger key={group.id} type="button" className={`min-h-9 shrink-0 rounded-none border-b-2 !bg-transparent px-2 !shadow-none ${selectedCategory === group.id ? 'border-foreground font-semibold !text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`} active={selectedCategory === group.id} aria-pressed={selectedCategory === group.id} onClick={() => setCategoryId(group.id)}>{group.name}</TabsTrigger>)}</TabsList></div>
         <div className="flex flex-wrap items-center gap-2">
           <Input className="h-11 w-full min-w-0 sm:w-44" aria-label={t('搜索编号、题目或要点')} placeholder={t('搜索')} value={search} onChange={event => setSearch(event.target.value)}/>
+          <select aria-label={t('筛选大分类')} className={`${selectStyle} w-full min-w-0 sm:w-48`} value={selectedCategory} onChange={event => setCategoryId(event.target.value)}>
+            <option value="">{t('全部分类')}</option>
+            {data.setIds.length > 1
+              ? data.sets.filter(set => data.setIds.includes(set.id)).map(set => <optgroup key={set.id} label={set.name}>{listGroups.filter(group => group.set_id === set.id).map(categoryOption)}</optgroup>)
+              : listGroups.map(categoryOption)}
+          </select>
           <select aria-label={t('筛选')} className={selectStyle} value={status} onChange={event => setStatus(event.target.value as StatusFilter)}><option value="all">{t('全部')}</option><option value="starred">{t('星标')}</option><option value="unfinished">{t('未满级')}</option></select>
           {activeItems.some(item => isDeepDive(item.code)) && <label className="flex h-11 cursor-pointer items-center gap-2 text-xs"><Switch checked={deep} aria-label={t('深挖')} onClick={() => changeDeep(!deep)}/><span>{t('深挖')}</span></label>}
           <Button variant="outline" className="ml-auto h-11" disabled={busy || !contentItems.length} onClick={() => openModal('custom')}>{t('自定义')}</Button>
@@ -288,7 +293,7 @@ export default function PracticeWorkspace() {
         {templateEditor?.create ? templateNameInput : <Button type="button" variant="ghost" className="h-11 px-2 text-xs" disabled={busy || !customSource.trim()} onClick={() => setTemplateEditor({ id: crypto.randomUUID(), name: '', create: true })}>{t('存为模板')}</Button>}
         {templates.filter(template => !template.archived).map(template => <div key={template.id} className="min-w-0">
           {templateEditor?.id === template.id ? templateNameInput : <div className="flex min-w-0 items-center gap-1">
-            <Button type="button" variant="ghost" className="h-auto min-h-11 min-w-0 flex-1 !justify-start px-2 text-left text-sm" disabled={busy} onClick={() => changeCustomSource(template.source)}><span className="min-w-0 truncate">{template.name}</span></Button>
+            <Button type="button" variant="ghost" className="h-auto min-h-11 min-w-0 flex-1 !justify-start px-2 text-left text-sm" disabled={busy} onClick={() => changeCustomSource(displayCodeList(template.source, contentItems))}><span className="min-w-0 truncate">{template.name}</span></Button>
             <Button type="button" variant="ghost" size="icon" className="h-11 w-11 shrink-0" disabled={busy} aria-label={t('改名模板：{0}', template.name)} title={t('改名')} onClick={() => setTemplateEditor({ id: template.id, name: template.name, create: false })}><Pencil size={14}/></Button>
             <Button type="button" variant="ghost" size="icon" className="h-11 w-11 shrink-0" disabled={busy} aria-label={t('归档模板：{0}', template.name)} title={t('归档')} onClick={() => void mutate({ action: 'template', mode: 'archive', id: template.id }, { quiet: true })}><Archive size={14}/></Button>
           </div>}
@@ -306,7 +311,7 @@ export default function PracticeWorkspace() {
     {modal === 'plan' && data && dialog(t('复习规划'), () => setModal(null), <PlannerContent data={data} items={contentItems} groups={activeGroups} busy={busy} prefill={planPrefill}
       onMutate={body => mutate(body, { quiet: true })} onCopy={copyText}/>)}
 
-    {modal === 'interview' && data && dialog(t(interview ? '编辑面试' : '添加面试'), () => setModal(null), <InterviewForm key={interview?.id ?? 'new'} interview={interview} items={contentItems} busy={busy} prompt={customInstructions}
+    {modal === 'interview' && data && dialog(t(interview ? '编辑面试' : '添加面试'), () => setModal(null), <InterviewForm key={interview?.id ?? 'new'} interview={interview} items={contentItems} templates={data.templates} busy={busy} prompt={customInstructions}
       onMutate={body => mutate(body, { quiet: true })} onDone={() => setModal(null)}/>)}
 
     {modal === 'export' && dialog(t('导出题库与练习数据'), () => setModal(null), <>
@@ -333,11 +338,13 @@ export default function PracticeWorkspace() {
     {modal === 'goal' && dialog(t('每日目标'), () => setModal(null), <form className="space-y-4" onSubmit={event => { event.preventDefault(); void mutate({ action: 'goal', goal: Number(goal) }, { close: true }); }}><label className="block space-y-2 text-sm"><span>{t('每天练习的题数')}</span><Input type="number" min={1} max={500} step={1} required value={goal} onChange={event => setGoal(event.target.value)}/></label><div className="flex justify-end"><Button disabled={busy}>{busy ? t('保存中…') : t('保存')}</Button></div></form>)}
 
     {detailItem && !editor && !session && dialog(t('练习详情'), async () => { if (await detailEditing.flush()) setDetailId(null); }, <DetailContent key={detailItem.id} item={detailItem} attempts={attempts} busy={busy} fieldEditor={detailEditing}
-      canPractice={contentItems.some(item => item.id === detailItem.id)} onStar={star} groups={activeGroups} onRate={rating => void quickRate(detailItem, rating, true)} onPractice={async () => { if (await detailEditing.flush()) startSession([detailItem]); }}
+      canPractice={contentItems.some(item => item.id === detailItem.id)} onStar={star} groups={activeGroups} sets={data?.sets} onRate={rating => void quickRate(detailItem, rating, true)} onPractice={async () => { if (await detailEditing.flush()) startSession([detailItem]); }}
       footer={toast?.itemId === detailItem.id ? quickToast : null} onChange={(attemptId, changes) => void mutate({ action: 'attempt', itemId: detailItem.id, attemptId, revision: detailItem.revision, ...changes }, { quiet: true })}/>, true)}
 
     {editor && data && dialog(t(editor.id ? '编辑题目' : '新增题目'), () => setEditor(null), <form className="space-y-4" onSubmit={event => { event.preventDefault(); void mutate({ action: 'item', ...editor }, { close: true }); }}>
-      <label className="block space-y-2 text-sm"><span>{t('大分类')}</span><select required className={`${selectStyle} w-full`} value={editor.groupId} onChange={event => setEditor({ ...editor, groupId: event.target.value })}>{activeGroups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>
+      <label className="block space-y-2 text-sm"><span>{t('大分类')}</span><select required className={`${selectStyle} w-full`} value={editor.groupId} onChange={event => setEditor({ ...editor, groupId: event.target.value })}>{data && data.setIds.length > 1
+        ? data.sets.filter(set => data.setIds.includes(set.id)).map(set => <optgroup key={set.id} label={set.name}>{activeGroups.filter(group => group.set_id === set.id).map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</optgroup>)
+        : activeGroups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>
       <label className="block space-y-2 text-sm"><span>{t('题目')}</span><Textarea required maxLength={4000} value={editor.prompt} onChange={event => setEditor({ ...editor, prompt: event.target.value })}/></label>
       <label className="block space-y-2 text-sm"><span>{t('题目编号')}</span><Input maxLength={40} placeholder="A01" value={editor.code} onChange={event => setEditor({ ...editor, code: event.target.value })}/></label>
       <label className="block space-y-2 text-sm"><span>{t('题目分类')}</span><TypeInput value={editor.question_type} onChange={value => setEditor({ ...editor, question_type: value })}/></label>

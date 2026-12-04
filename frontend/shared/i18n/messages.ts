@@ -243,6 +243,8 @@ export const messages: Readonly<Record<string, string>> = {
   "已练 {0} 次 · 查看次数": "Attempts: {0} · View counts",
   "已记录：流畅进度 {0} → {1}。": "Recorded: fluent progress {0} → {1}.",
   "筛选大分类": "Filter categories",
+  "{0} 题未过（共 {1} 题）": "{0} of {1} not passed",
+  "从模板导入": "Add from template",
   "全部分类": "All categories",
   "换一轮": "New round",
   "开始练习": "Start practice",

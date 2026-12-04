@@ -174,3 +174,49 @@ test('full practice coverage: sets, import, templates, flags, plans, interviews,
   assert.equal((await tool('practice_overview')).daily_goal, 12);
   assert.match((await tool('practice_export', { set_ids: [set.id] })).markdown, /なぜソニーですか/u);
 });
+
+test('cross-set moves, archived categories, duplicate codes and stale template codes', async () => {
+  const db = new TestDatabase();
+  const { env, tokens } = await connect(db);
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const response = await handleMcpRequest(post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, { authorization: `Bearer ${tokens.access_token}` }), env);
+    return (await response!.json() as { result: { isError: boolean; structuredContent: Record<string, any>; content: { text: string }[] } }).result;
+  };
+  const tool = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = await call(name, args);
+    assert.equal(result.isError, false, `${name}: ${result.content[0].text}`);
+    return result.structuredContent;
+  };
+  const general = await tool('practice_save_set', { name: '通用' }), company = await tool('practice_save_set', { name: '企业' });
+  await tool('practice_import', { set_id: general.id, text: '# 基本\nQ: 自己紹介\nCODE: A01\n\nQ: 他社の選考状況\nCODE: G01', preview: false });
+  await tool('practice_import', { set_id: company.id, text: '# Demo社\nQ: なぜ弊社\nCODE: A01', preview: false });
+  const groups = (await tool('practice_overview')).groups as { id: string; name: string }[];
+  const basic = groups.find(group => group.name === '基本')!, demo = groups.find(group => group.name === 'Demo社')!;
+
+  // A01 exists in both sets: guessing is refused and the Q-numbers are listed.
+  const ambiguous = await call('practice_get_question', { question: 'A01' });
+  assert.equal(ambiguous.isError, true);
+  assert.match(ambiguous.content[0].text, /Q0001.*Q0003|Q0003.*Q0001/u);
+
+  // Moving keeps the attempt history; a code that is taken in the target set is refused.
+  await tool('practice_record', { question: 'G01', rating: 'shaky', note: 'n' });
+  await tool('practice_update_question', { question: 'G01', group_id: demo.id });
+  const moved = await tool('practice_get_question', { question: 'G01' });
+  assert.equal(moved.set, '企业');
+  assert.equal(moved.history.length, 1);
+  assert.equal((await call('practice_update_question', { question: 'Q0001', group_id: demo.id })).isError, true);
+
+  // Archiving a category hides its questions without touching their own flag.
+  await tool('practice_save_template', { name: 'T', codes: 'G01\nQ0001\nZZ9' });
+  await tool('practice_update_group', { group_id: demo.id, archived: true });
+  const listed = await tool('practice_list_questions');
+  assert.deepEqual(listed.questions.map((item: { number: string }) => item.number), ['Q0001']);
+  const withArchived = await tool('practice_list_questions', { include_archived: true });
+  assert.equal(withArchived.total, 3);
+  assert.ok(withArchived.questions.every((item: { archived: boolean }) => !item.archived));
+  const found = await tool('practice_find_codes', { codes: 'G01\nQ0001\nZZ9' });
+  assert.deepEqual([found.questions.length, found.archived[0].code, found.archived[0].group_archived, found.unmatched], [1, 'G01', true, ['ZZ9']]);
+  assert.deepEqual((await tool('practice_overview')).templates[0].missing_codes, ['G01', 'ZZ9']);
+  // With the company copy hidden, A01 now resolves to the visible one.
+  assert.equal((await tool('practice_get_question', { question: 'A01' })).number, 'Q0001');
+});

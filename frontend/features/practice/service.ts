@@ -1,4 +1,4 @@
-import { addDays, planDay, type PracticeInterview, type PracticePlan, DEFAULT_DAILY_GOAL, identifier, MAX_SCRIPT, normalized, PracticeError, rating, referenceUrl, revision, studyDay, text, type Attempt, type Dashboard, type ImportChange, type ImportRecord, type PracticeGroup, type PracticeItem, type PracticeSet, type PracticeTemplate, type Undo } from './domain.ts';
+import { addDays, planDay, scoredFluentCount, storedCodeList, type PracticeInterview, type PracticePlan, DEFAULT_DAILY_GOAL, identifier, MAX_SCRIPT, normalized, PracticeError, rating, referenceUrl, revision, studyDay, text, type Attempt, type Dashboard, type ImportChange, type ImportRecord, type PracticeGroup, type PracticeItem, type PracticeSet, type PracticeTemplate, type Undo } from './domain.ts';
 import { parseImport } from './import-format.ts';
 import { planImport } from './import-plan.ts';
 import type { PracticeExportSnapshot } from './export.ts';
@@ -29,7 +29,28 @@ export class PracticeService {
   clock: () => Date;
   constructor(db: PracticeDatabase, clock = () => new Date()) { this.db = db; this.clock = clock; }
   private sql(query: string, ...values: unknown[]) { return this.db.prepare(query).bind(...values); }
+  /** Every question's own code and Q-number, for turning saved code lists into Q-numbers. */
+  private async codeRefs() {
+    return (await this.sql(`SELECT i.code,n.number question_number,(i.archived OR g.archived) hidden FROM practice_items i
+      JOIN practice_groups g ON g.id=i.group_id JOIN practice_question_numbers n ON n.item_id=i.id`).all<{ code: string; question_number: number; hidden: number }>()).results
+      .map(row => ({ ...row, hidden: !!row.hidden }));
+  }
+  private async storedList(source: string) { return source.trim() ? storedCodeList(source, await this.codeRefs()) : source; }
+  /** One-time conversion of lists saved before Q-numbers were stored; the setting marks it done. */
+  private async convertSavedLists() {
+    if (await this.sql("SELECT 1 FROM practice_settings WHERE key='code_lists_q_numbers'").first()) return;
+    const refs = await this.codeRefs(), statements: Statement[] = [];
+    for (const table of ['practice_templates', 'practice_plans', 'practice_interviews']) {
+      for (const row of (await this.sql(`SELECT id,source FROM ${table} WHERE source<>''`).all<{ id: string; source: string }>()).results) {
+        const next = storedCodeList(row.source, refs);
+        if (next !== row.source) statements.push(this.sql(`UPDATE ${table} SET source=? WHERE id=? AND source=?`, next, row.id, row.source));
+      }
+    }
+    statements.push(this.sql("INSERT OR IGNORE INTO practice_settings (key,value) VALUES ('code_lists_q_numbers','1')"));
+    await this.db.batch(statements);
+  }
   async dashboard(requested?: string | string[]): Promise<Dashboard> {
+    await this.convertSavedLists();
     const sets = (await this.sql('SELECT * FROM practice_sets ORDER BY created_at,id').all<PracticeSet>()).results;
     const wanted = [...new Set((Array.isArray(requested) ? requested : [requested]).filter((id): id is string => !!id))];
     if (wanted.some(id => !sets.some(set => set.id === id))) throw new PracticeError('找不到练习集。', 404);
@@ -54,7 +75,14 @@ export class PracticeService {
         SUM(CASE WHEN rating='shaky' THEN 1 ELSE 0 END) shaky_count,
         SUM(CASE WHEN rating='unknown' THEN 1 ELSE 0 END) unknown_count
         FROM practice_attempts WHERE deleted=0 GROUP BY item_id) c ON c.item_id=i.id
-      WHERE g.set_id IN (SELECT value FROM json_each(?)) ORDER BY i.sort_order,i.id`, day, day, day, selection).all<PracticeItem>()).results;
+      WHERE g.set_id IN (SELECT value FROM json_each(?)) ORDER BY i.sort_order,i.id`, day, day, day, selection).all<Omit<PracticeItem, 'scored_count'>>()).results
+      .map(item => ({ ...item, scored_count: 0 }));
+    // Scoring depends on the gap since the last scoring answer, so it is counted here rather than in SQL.
+    const fluent = (await this.sql(`SELECT a.item_id,a.rating,a.created_at,a.deleted FROM practice_attempts a JOIN practice_items i ON i.id=a.item_id
+      JOIN practice_groups g ON g.id=i.group_id WHERE a.deleted=0 AND a.rating='fluent' AND g.set_id IN (SELECT value FROM json_each(?)) ORDER BY a.item_id,a.sequence`, selection)
+      .all<Pick<Attempt, 'item_id' | 'rating' | 'created_at' | 'deleted'>>()).results;
+    const byItem = Map.groupBy(fluent, attempt => attempt.item_id);
+    for (const item of items) item.scored_count = scoredFluentCount(byItem.get(item.id) ?? []);
     const goal = await this.sql("SELECT value FROM practice_settings WHERE key='daily_goal'").first<{ value: string }>();
     const templates = (await this.sql('SELECT * FROM practice_templates ORDER BY created_at,id').all<PracticeTemplate>()).results;
     const interviews = (await this.sql('SELECT * FROM practice_interviews ORDER BY day,created_at,id').all<PracticeInterview>()).results;
@@ -104,10 +132,11 @@ export class PracticeService {
     if (input.mode === 'create') {
       const name = text(input.name, 100);
       text(input.source, 10000);
-      // Keep the pasted text verbatim; the client's creation ID makes retries safe.
-      await this.sql('INSERT INTO practice_templates (id,name,source,created_at,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING', id, name, input.source, now, now).run();
+      // Lines naming one question are stored as its Q-number; the client's creation ID makes retries safe.
+      const source = await this.storedList(input.source as string);
+      await this.sql('INSERT INTO practice_templates (id,name,source,created_at,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING', id, name, source, now, now).run();
       const saved = await this.sql('SELECT * FROM practice_templates WHERE id=?', id).first<PracticeTemplate>();
-      if (saved?.name !== name || saved.source !== input.source) throw conflict();
+      if (saved?.name !== name || saved.source !== source) throw conflict();
       return { id };
     }
     let result;
@@ -122,7 +151,7 @@ export class PracticeService {
   async saveInterview(input: Input) {
     const id = identifier(input.id), now = this.clock().toISOString();
     if (input.mode === 'create' || input.mode === 'update') {
-      const fields = [text(input.company, 100), text(input.stage ?? '', 100, false), planDay(input.day), text(input.source ?? '', 10000, false), text(input.note ?? '', 2000, false)];
+      const fields = [text(input.company, 100), text(input.stage ?? '', 100, false), planDay(input.day), await this.storedList(text(input.source ?? '', 10000, false)), text(input.note ?? '', 2000, false)];
       if (input.mode === 'create') {
         // The client's creation ID makes a retried create safe.
         await this.sql('INSERT INTO practice_interviews (id,company,stage,day,source,note,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING', id, ...fields, now, now).run();
@@ -144,7 +173,7 @@ export class PracticeService {
     if (input.mode === 'create' || input.mode === 'update') {
       const raw = Array.isArray(input.groupIds) ? input.groupIds : [];
       if (raw.length > 200) throw new PracticeError('模块过多。');
-      const groups = JSON.stringify([...new Set(raw.map(identifier))]), source = text(input.source ?? '', 10000, false);
+      const groups = JSON.stringify([...new Set(raw.map(identifier))]), source = await this.storedList(text(input.source ?? '', 10000, false));
       if (groups === '[]' && !source) throw new PracticeError('请选择模块或粘贴题号。');
       const fields = [planDay(input.day), text(input.title, 100), groups, source];
       if (input.mode === 'create') {
@@ -201,11 +230,13 @@ export class PracticeService {
     const code = input.code === undefined ? current?.code ?? '' : text(input.code, 40, false);
     const script = input.script === undefined ? current?.script ?? '' : text(input.script, MAX_SCRIPT, false);
     const link = input.reference_url === undefined ? current?.reference_url ?? '' : referenceUrl(input.reference_url);
-    if (code && code !== current?.code && await this.sql(`SELECT i.id FROM practice_items i JOIN practice_groups g ON g.id=i.group_id
+    // Own codes are unique per set, so a move to another set checks the code there too.
+    // The id and the Q-number are global, so attempts, stars and history move with the question.
+    const movedSet = current ? (await this.group(current.group_id)).set_id !== group.set_id : false;
+    if (code && (code !== current?.code || movedSet) && await this.sql(`SELECT i.id FROM practice_items i JOIN practice_groups g ON g.id=i.group_id
       WHERE g.set_id=? AND i.code=? AND i.id<>?`, group.set_id, code, current?.id ?? '').first()) throw new PracticeError('练习集中已有相同编号 code。');
     if (current) {
       const id = current.id;
-      if ((await this.group(current.group_id)).set_id !== group.set_id) throw new PracticeError('不能移到其他练习集。');
       const result = await this.sql('UPDATE practice_items SET group_id=?,prompt=?,prompt_key=?,outline=?,question_type=?,code=?,script=?,reference_url=?,starred=?,archived=?,sort_order=?,revision=revision+1 WHERE id=? AND revision=?',
         groupId, prompt, key, outline, questionType, code, script, link, input.starred === true ? 1 : 0, input.archived === true ? 1 : 0,
         input.sortOrder === undefined ? current.sort_order : revision(input.sortOrder), id, revision(input.revision)).run();

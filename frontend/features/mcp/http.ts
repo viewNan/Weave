@@ -19,15 +19,16 @@ export function isMcpPath(pathname: string) { return paths.has(pathname); }
 
 const instructions = `Weave is the owner's personal site. These tools manage the interview-practice bank for Japanese job hunting.
 
-Structure: sets (question banks) contain categories (groups), which contain questions. Each question has a fixed number (Q0001), an optional own code (A01; deep dives put S before the category letter, e.g. SA01), a prompt, an outline (key points), a script (model answer), a type label and a reference link. Any tool that takes "question" accepts the id, the own code or the Q-number.
+Structure: sets (question banks) contain categories (groups), which contain questions. Each question has a fixed number (Q0001), an optional own code (A01; deep dives put S before the category letter, e.g. SA01), a prompt, an outline (key points), a script (model answer), a type label and a reference link. Any tool that takes "question" accepts the id, the Q-number or the own code. Q-numbers are unique everywhere; own codes only inside one set, so when a code exists in several sets the tool refuses and lists the Q-numbers to use instead. Questions can move between categories and sets; their id, Q-number and history stay.
 
-Progress: each practice attempt is rated fluent, shaky or unknown. Every fluent attempt adds 20 points; 100 means the question is passed. The study day starts at 04:00 Japan time.
+Progress: each practice attempt is rated fluent, shaky or unknown. A fluent attempt adds 20 points when the last scoring fluent attempt of that question is at least 1.5 hours ago (repeats sooner are recorded but add nothing); 100 means the question is passed. The study day starts at 04:00 Japan time.
 
 How to work:
 - Start with practice_overview to learn set, category, plan, interview and template ids.
 - Practising an answer: show the prompt (practice_get_question), let the user answer, give feedback on structure (conclusion first, STAR), concreteness and natural Japanese, then save the answer and feedback with practice_record and a fair rating. Ask the user which rating fits if unsure.
 - Bulk content: use practice_import with preview first, show the user the summary, then import with preview=false.
-- Nothing can be deleted. To remove something, archive it (archived=true); archiving can always be undone with archived=false. Attempts are hidden instead of deleted.
+- Nothing can be deleted. To remove something, archive it (archived=true); archiving can always be undone with archived=false. Archiving a category hides its questions too (group_archived in results) without changing each question. Attempts are hidden instead of deleted.
+- Overview lists missing_codes for templates and plans whose codes no longer lead to a visible question; mention them to the user.
 - Never invent personal experiences, research results or practice that did not happen. Confirm with the user before changing many questions, archiving, or overwriting model answers.
 - Reply to the user in the language they use.`;
 

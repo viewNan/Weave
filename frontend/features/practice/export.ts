@@ -1,4 +1,4 @@
-import { FLUENT_POINTS, PASS_SCORE, fluentProgress, questionCode, ratingLabels, studyDay, type Attempt, type PracticeGroup, type PracticeItem, type PracticeSet } from './domain.ts';
+import { FLUENT_GAP_HOURS, FLUENT_POINTS, PASS_SCORE, fluentProgress, scoredFluentCount, questionCode, ratingLabels, studyDay, type Attempt, type PracticeGroup, type PracticeItem, type PracticeSet } from './domain.ts';
 
 export type PracticeExportSnapshot = {
   schema_version: 1; exported_at: string; scope: 'current' | 'all'; timezone: 'Asia/Tokyo'; study_day_boundary: '04:00'; numbering_last_allocated: number;
@@ -25,11 +25,11 @@ export function exportMarkdown(snapshot: PracticeExportSnapshot): string {
   const lines = ['# Weave 练习题库完整导出', '', `导出时间（UTC）：${snapshot.exported_at}`, `范围：${snapshot.scope === 'all' ? '全部题库' : '所选题库'}；学习日：${day}；时区：Asia/Tokyo；凌晨 04:00 分界。`,
     `共 ${snapshot.sets.length} 个题库、${snapshot.groups.length} 个分类、${snapshot.items.length} 道题、${snapshot.attempts.length} 条记录（包含已归档题目和已删除记录）。`, '',
     '## 给 AI 的说明', '', '请用固定题目编号（如 Q0001）对应每道题，回复时保留编号。编号与显示顺序无关，不要根据排序重新编号。题目 UUID 同时保留，便于机器精确匹配。',
-    `流畅进度规则：有效流畅记录每次 +${FLUENT_POINTS}，卡顿/不会/未评级 +0，最高 ${PASS_SCORE}，无每日上限。只统计 deleted=0 的有效记录。统计与积分是导出时按历史重算的结果，不是额外练习记录。`,
+    `流畅进度规则：有效流畅记录每次 +${FLUENT_POINTS}，但距同题上一次流畅不足 ${FLUENT_GAP_HOURS} 小时的不加分；卡顿/不会/未评级 +0，最高 ${PASS_SCORE}。只统计 deleted=0 的有效记录。统计与积分是导出时按历史重算的结果，不是额外练习记录。`,
     '达到目标不等于客观掌握。修改过的记录显示其当前值，本导出不包含修改前的操作审计。请勿补造经历、研究结果或不存在的练习。',
     '本文件供阅读、AI 整理和保留数据使用，不是当前内容导入框的格式，尚无一键恢复全部历史的功能。', '', '## 导出元数据', '',
     json({ schema_version: snapshot.schema_version, exported_at: snapshot.exported_at, scope: snapshot.scope, timezone: snapshot.timezone, study_day_boundary: snapshot.study_day_boundary,
-      numbering_last_allocated: snapshot.numbering_last_allocated, scoring: { fluent_points: FLUENT_POINTS, pass_score: PASS_SCORE, daily_cap: null } }), ''];
+      numbering_last_allocated: snapshot.numbering_last_allocated, scoring: { fluent_points: FLUENT_POINTS, pass_score: PASS_SCORE, daily_cap: null, min_gap_hours: FLUENT_GAP_HOURS } }), ''];
   for (const set of snapshot.sets) {
     lines.push(`## 题库：${heading(set.name)}`, '', '题库元数据：', json(set), '');
     for (const group of snapshot.groups.filter(value => value.set_id === set.id)) {
@@ -39,7 +39,7 @@ export function exportMarkdown(snapshot: PracticeExportSnapshot): string {
         const valid = history.filter(value => !value.deleted), rated = valid.filter(value => value.rating !== null);
         const latest = rated.at(-1)?.rating ?? null;
         const counts = { fluent_count: valid.filter(value => value.rating === 'fluent').length, shaky_count: valid.filter(value => value.rating === 'shaky').length, unknown_count: valid.filter(value => value.rating === 'unknown').length };
-        const progress = fluentProgress({ ...counts, current_rating: latest });
+        const progress = fluentProgress({ scored_count: scoredFluentCount(valid), current_rating: latest });
         const { prompt, outline, script, ...metadata } = item;
         lines.push(`#### ${questionCode(item)}${item.archived || group.archived ? '（已归档）' : ''}`, '', '题目分类：', fenced(item.question_type), '', '题目：', fenced(prompt), '', '关键词提示：', fenced(outline), '', '参考稿：', fenced(script), '',
           `统计：共练 ${valid.length} 次；流畅 ${counts.fluent_count} 次；卡顿 ${counts.shaky_count} 次；不会 ${counts.unknown_count} 次；未评级 ${valid.length - rated.length} 次。`,
