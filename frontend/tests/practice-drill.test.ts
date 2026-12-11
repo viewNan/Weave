@@ -68,15 +68,18 @@ test('TTS watchdog scales with Japanese character count and rate', () => {
 
 test('drill preferences parse missing, corrupt, partial and out-of-range values safely', () => {
   assert.equal(defaultDrillPreferences.auto, false);
+  assert.equal(defaultDrillPreferences.aiReview, false);
+  assert.equal(parseDrillPreferences('{"aiReview":true}').aiReview, true);
+  assert.equal(parseDrillPreferences('{"aiReview":"true"}').aiReview, false);
   assert.deepEqual(parseDrillPreferences('{"auto":true}'), { ...defaultDrillPreferences, auto: true });
   assert.equal(defaultDrillPreferences.preset, '5+30');
   for (const source of [null, '', '{bad', 'null', '42', '[]', '{}']) assert.deepEqual(parseDrillPreferences(source), defaultDrillPreferences);
   assert.deepEqual(parseDrillPreferences('{"blind":true}'), { ...defaultDrillPreferences, blind: true });
   assert.deepEqual(parseDrillPreferences('{"auto":"true","blind":"true","oneShot":1,"rate":2,"preset":"5+90"}'), defaultDrillPreferences);
   for (const auto of [false, true]) for (const rate of [1, 1.2, 1.35] as const) for (const preset of ['off', '5+30', '5+60'] as const) {
-    const preferences = { auto, blind: true, oneShot: true, rate, preset };
+    const preferences = { auto, aiReview: true, blind: true, oneShot: true, rate, preset };
     assert.deepEqual(parseDrillPreferences(serializeDrillPreferences(preferences)), preferences);
-    assert.deepEqual(Object.keys(JSON.parse(serializeDrillPreferences(preferences))), ['auto', 'blind', 'oneShot', 'rate', 'preset']);
+    assert.deepEqual(Object.keys(JSON.parse(serializeDrillPreferences(preferences))), ['auto', 'aiReview', 'blind', 'oneShot', 'rate', 'preset']);
   }
 });
 

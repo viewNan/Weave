@@ -1,12 +1,12 @@
 export const countdownPresets = ['off', '5+30', '5+60'] as const;
 export const speedPresets = [1, 1.2, 1.35] as const;
-export type DrillPreferences = { auto: boolean; blind: boolean; oneShot: boolean; rate: typeof speedPresets[number]; preset: typeof countdownPresets[number] };
-export const defaultDrillPreferences: DrillPreferences = { auto: false, blind: false, oneShot: false, rate: 1, preset: '5+30' };
+export type DrillPreferences = { auto: boolean; aiReview: boolean; blind: boolean; oneShot: boolean; rate: typeof speedPresets[number]; preset: typeof countdownPresets[number] };
+export const defaultDrillPreferences: DrillPreferences = { auto: false, aiReview: false, blind: false, oneShot: false, rate: 1, preset: '5+30' };
 
 export function parseDrillPreferences(source: string | null): DrillPreferences {
   try {
     const value = JSON.parse(source ?? '{}');
-    return { auto: value?.auto === true, blind: value?.blind === true, oneShot: value?.oneShot === true,
+    return { auto: value?.auto === true, aiReview: value?.aiReview === true, blind: value?.blind === true, oneShot: value?.oneShot === true,
       rate: speedPresets.includes(value?.rate) ? value.rate : 1,
       preset: countdownPresets.includes(value?.preset) ? value.preset : defaultDrillPreferences.preset };
   } catch { return { ...defaultDrillPreferences }; }
@@ -75,4 +75,14 @@ export function formatDuration(seconds: number): string {
 export function roundTimingStats(elapsedSeconds: number, ratedCount: number) {
   const totalSeconds = Number.isFinite(elapsedSeconds) ? Math.max(0, Math.round(elapsedSeconds)) : 0;
   return { totalSeconds, averageSeconds: Number.isFinite(ratedCount) && ratedCount > 0 ? Math.round(totalSeconds / ratedCount) : null };
+}
+
+export type DrillEvaluationLevel = 'green' | 'yellow' | 'red';
+export type DrillEvaluationFix = { said: string; better: string };
+export type DrillEvaluation = {
+  transcript: string; score: number; level: DrillEvaluationLevel; verdict: string;
+  missing_points: string[]; fixes: DrillEvaluationFix[];
+};
+export function evaluationLevelForScore(score: number): DrillEvaluationLevel {
+  return score >= 80 ? 'green' : score >= 60 ? 'yellow' : 'red';
 }

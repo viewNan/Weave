@@ -113,7 +113,7 @@ test('speech requires Japanese voice, updates voices, queues chunks and starts c
 
 test('missing onend watchdog completes, one-shot blocks replay and stale events cannot restart', () => {
   const host = mountDrill();
-  host.render().configure({ auto: false, blind: true, oneShot: true, rate: 1.2, preset: '5+60' });
+  host.render().configure({ auto: false, aiReview: false, blind: true, oneShot: true, rate: 1.2, preset: '5+60' });
   host.render().play();
   for (let index = 0; index < 2; index++) [...host.timeouts.values()][0]();
   assert.equal(host.render().countdown.phase, 'prep');
@@ -182,6 +182,7 @@ test('replaying prompts preserves completed audio while reset and new recording 
     else if (clear === 'inactive') host.disable();
     else host.unmount();
     assert.equal(host.render().recorded, '');
+    assert.equal(host.render().recordedBlob, null);
     assert.equal(host.render().recordedDuration, 0);
     assert.equal(host.counts().revoked, 1);
     if (clear !== 'unmount') host.unmount();
@@ -190,7 +191,7 @@ test('replaying prompts preserves completed audio while reset and new recording 
 
 test('speech errors are visible and an utterance that never started can retry in one-shot mode', () => {
   const host = mountDrill();
-  host.render().configure({ auto: false, blind: true, oneShot: true, rate: 1, preset: 'off' });
+  host.render().configure({ auto: false, aiReview: false, blind: true, oneShot: true, rate: 1, preset: 'off' });
   host.render().play(); host.utterances[0].onerror();
   assert.match(host.render().error, /朗读失败/u);
   assert.equal(host.render().played, false);
@@ -470,7 +471,7 @@ test('FocusMode retains expansion across cards, gates blind hiding and only stop
   };
   const jsx = (type: any, props: any, key: any) => ({ type, props, key });
   const stubDrill = { preferences: { ...helpers.defaultDrillPreferences, blind: true }, countdown: helpers.resetCountdown(),
-    recordingSeconds: 5, recordedDuration: 72, recorded: '', error: '', played: false, now: 1000, stop: () => { stops++; }, pause: () => { pauses++; }, setAuto: (auto: boolean) => { stubDrill.preferences.auto = auto; }, speaking: false, recording: false, revealed: false };
+    recordingSeconds: 5, recordedDuration: 72, recorded: '', recordedBlob: null as Blob | null, error: '', played: false, now: 1000, stop: () => { stops++; }, pause: () => { pauses++; }, setAuto: (auto: boolean) => { stubDrill.preferences.auto = auto; }, speaking: false, recording: false, revealed: false };
   const source = readFileSync(new URL('../features/practice/ui/FocusMode.tsx', import.meta.url), 'utf8');
   const compiled = transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS, jsx: JsxEmit.ReactJSX } }).outputText;
   const exports: any = {};
@@ -513,7 +514,7 @@ test('FocusMode retains expansion across cards, gates blind hiding and only stop
       ['speak', '作答', 5000, 4, true], ['done', '完成', 0, 0, false],
     ] as const) {
       stubDrill.countdown = { phase, preset: '5+30', deadline };
-      const rendered = renderCard(card), header = rendered.props.children[0], nodes = elements(header);
+      const rendered = renderCard(card), header = elements(rendered).find(element => element.type === 'Card').props.children[0], nodes = elements(header);
       const tray = trayOf(rendered), trayNodes = elements(tray);
       assert.match(tray.props.className, /p-3 space-y-2.5/u);
       assert.equal(trayNodes.some(element => element.props.className?.includes('border-t')), false);
@@ -757,4 +758,116 @@ test('recording clock ticks from the actual start, finalizes duration and cleans
   host.recorders[2].finish();
   assert.equal(host.render().recordedDuration, 0);
   assert.equal(host.render().recordingSeconds, 0);
+});
+
+
+test('AI review preference persists without stopping media or clearing the recorded blob', async () => {
+  const host = mountDrill();
+  await host.render().record();
+  const active = host.counts(); host.render().setAiReview(true);
+  assert.equal(host.render().recording, true);
+  assert.deepEqual(host.counts(), active);
+  host.render().stopRecording(); host.recorders[0].finish();
+  const blob = host.render().recordedBlob;
+  assert.ok(blob instanceof Blob);
+  assert.equal(await blob.text(), 'recording');
+  const stopped = host.counts(); host.render().setAiReview(false);
+  assert.equal(host.render().recordedBlob, blob);
+  assert.deepEqual(host.counts(), stopped);
+  assert.equal(JSON.parse(host.saved.at(-1)!).aiReview, false);
+  host.render().stop(); assert.equal(host.render().recordedBlob, null);
+  host.unmount();
+});
+
+test('AI side panel auto-evaluates each blob once, aborts replacements, renders calm traffic lights and keeps notes personal', async () => {
+  const parentSlots: any[] = [], cardSlots: any[] = [], effects: { deps?: unknown[]; cleanup?: () => void }[] = [];
+  let slots = parentSlots, cursor = 0, effectCursor = 0;
+  const pending: (() => void)[] = [];
+  const requests: { init: RequestInit; resolve: (response: Response) => void }[] = [];
+  const react = {
+    useState(initial: any) { const index = cursor++, current = slots; if (!(index in current)) current[index] = typeof initial === 'function' ? initial() : initial; return [current[index], (next: any) => { current[index] = typeof next === 'function' ? next(current[index]) : next; }]; },
+    useRef(initial: any) { const index = cursor++; return slots[index] ??= { current: initial }; },
+    useEffect(callback: () => (() => void) | undefined, deps?: unknown[]) {
+      if (slots !== cardSlots) return;
+      const index = effectCursor++, previous = effects[index];
+      if (!previous || !deps || deps.some((dep, offset) => dep !== previous.deps?.[offset])) pending.push(() => { previous?.cleanup?.(); effects[index] = { deps, cleanup: callback() }; });
+    },
+  };
+  const drill = { preferences: { ...helpers.defaultDrillPreferences }, countdown: helpers.resetCountdown(), recordedBlob: null as Blob | null, recorded: '', stop() {}, setAiReview(next: boolean) { drill.preferences.aiReview = next; } };
+  const jsx = (type: any, props: any) => ({ type, props });
+  const exports: any = {}, generic = new Proxy({}, { get: (_target, name) => String(name) });
+  runInNewContext(transpileModule(readFileSync(new URL('../features/practice/ui/FocusMode.tsx', import.meta.url), 'utf8'), { compilerOptions: { module: ModuleKind.CommonJS, jsx: JsxEmit.ReactJSX } }).outputText, {
+    exports, AbortController, Blob, FormData, crypto, Date,
+    fetch: (_url: string, init: RequestInit) => new Promise<Response>(resolve => requests.push({ init, resolve })),
+    require: (name: string) => {
+      if (name === 'react') return react;
+      if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx };
+      if (name.endsWith('/LanguageProvider')) return { useLanguage: () => ({ t: (text: string) => translate('zh-CN', text) }) };
+      if (name === '../domain') return domain;
+      if (name === '../drill') return helpers;
+      if (name === './useDrill') return { useDrill: () => drill };
+      if (name === './ItemFields') return { useFieldEditor: () => ({ get: () => undefined }) };
+      return generic;
+    },
+  });
+  function elements(tree: any): any[] { return Array.isArray(tree) ? tree.flatMap(elements) : tree?.props ? [tree, ...elements(tree.props.children)] : []; }
+  const props = { initialQueue: ['one'], items: [{ id: 'one', prompt: '質問', code: 'A01' }], groups: [], day: '2026-12-11', onSave: async () => true };
+  const renderParent = () => { slots = parentSlots; cursor = 0; return exports.default(props); };
+  const card = elements(renderParent()).find(node => node.type?.name === 'FocusCard');
+  let noteWrites = 0;
+  function render() { slots = cardSlots; cursor = 0; effectCursor = 0; const tree = card.type({ ...card.props, onNote: async () => { noteWrites++; return true; } }); pending.splice(0).forEach(effect => effect()); return tree; }
+  const text = (tree: any, value: string) => elements(tree).find(node => node.props.children === value);
+  render();
+  assert.ok(elements(renderParent()).some(node => node.props.className?.includes('max-w-[680px]')));
+  let tree = render(); elements(tree).find(node => node.props['aria-label'] === 'AI点评').props.onClick(); tree = render();
+  assert.ok(text(tree, '录完后将对照参考稿给出红黄绿评分与改写建议。'));
+  assert.match(tree.props.className, /lg:grid-cols-\[minmax\(0,680px\)_340px\]/u);
+  assert.ok(elements(renderParent()).some(node => node.props.className?.includes('max-w-[1044px]')));
+  drill.recordedBlob = new Blob(['one']); render(); tree = render();
+  assert.equal(requests.length, 1); assert.ok(text(tree, '正在转写并对照参考稿评测…'));
+  assert.equal((requests[0].init.body as FormData).get('itemId'), 'one');
+  drill.preferences.aiReview = false; render(); drill.preferences.aiReview = true; render();
+  assert.equal(requests.length, 1);
+  drill.recordedBlob = new Blob(['two']); render();
+  assert.equal(requests[0].init.signal!.aborted, true); assert.equal(requests.length, 2);
+  const result = { transcript: '発言', score: 85, level: 'green', verdict: '清晰', missing_points: [], fixes: [{ said: 'やった', better: '取り組みました' }] };
+  requests[0].resolve(Response.json({ ...result, verdict: 'stale' }));
+  requests[1].resolve(Response.json(result));
+  await new Promise(resolve => setImmediate(resolve)); tree = render();
+  assert.ok(text(tree, '清晰')); assert.equal(!!text(tree, 'stale'), false);
+  assert.ok(text(tree, '过关')); assert.ok(text(tree, '要点已覆盖'));
+  assert.match(text(tree, 85 as any).props.className, /text-3xl font-bold tabular-nums text-emerald-700/u);
+  assert.ok(elements(tree).some(node => node.props.className?.includes('bg-emerald-600')));
+  const panel = elements(tree).find(node => node.props['aria-label'] === 'AI 点评');
+  assert.equal(elements(panel).filter(node => node.props.className?.includes('font-bold')).length, 1);
+  assert.equal(elements(panel).some(node => node.props.className?.includes('line-through')), false);
+  assert.equal(text(tree, '填入备注'), undefined);
+  assert.equal(noteWrites, 0);
+  const fix = elements(panel).find(node => node.props.className === 'space-y-0.5 text-xs');
+  assert.equal(fix.props.children.length, 2);
+  assert.equal(fix.props.children[0].props.children, result.fixes[0].said);
+  assert.equal(fix.props.children[0].props.className, 'text-muted-foreground');
+  assert.deepEqual(Array.from(fix.props.children[1].props.children), ['→ ', result.fixes[0].better]);
+  assert.equal(fix.props.children[1].props.className, 'text-foreground');
+  for (const label of ['重新评测', '查看转写 ▸']) assert.match(text(tree, label).props.className, /font-normal text-muted-foreground/u);
+  text(tree, '查看转写 ▸').props.onClick(); tree = render(); assert.ok(text(tree, '発言'));
+  assert.equal(text(tree, '收起转写 ▾').props['aria-expanded'], true);
+  assert.match(text(tree, '收起转写 ▾').props.className, /font-normal text-muted-foreground/u);
+  text(tree, '收起转写 ▾').props.onClick(); tree = render(); assert.equal(text(tree, '発言'), undefined);
+  assert.equal(noteWrites, 0);
+  for (const [level, score, label, color] of [['yellow', 65, '待打磨', 'text-amber-600'], ['red', 40, '需重练', 'text-red-600']] as const) {
+    text(tree, '重新评测').props.onClick();
+    requests.at(-1)!.resolve(Response.json({ ...result, level, score, missing_points: ['成果'] }));
+    await new Promise(resolve => setImmediate(resolve)); tree = render();
+    assert.ok(text(tree, label)); assert.ok(text(tree, '成果'));
+    assert.ok(text(tree, score as any).props.className.includes(color));
+  }
+  text(tree, '重新评测').props.onClick(); requests.at(-1)!.resolve(Response.json({ error: 'AI 点评服务暂不可用，请重试。' }, { status: 502 }));
+  await new Promise(resolve => setImmediate(resolve)); tree = render(); assert.ok(text(tree, '重试'));
+  assert.match(text(tree, '立即评测').props.className, /font-normal text-muted-foreground/u);
+  text(tree, '重试').props.onClick();
+  drill.recordedBlob = null; render(); tree = render(); assert.equal(requests.at(-1)!.init.signal!.aborted, true);
+  assert.ok(text(tree, '录完后将对照参考稿给出红黄绿评分与改写建议。'));
+  drill.recordedBlob = new Blob(['three']); render(); effects.forEach(effect => effect.cleanup?.());
+  assert.equal(requests.at(-1)!.init.signal!.aborted, true);
 });

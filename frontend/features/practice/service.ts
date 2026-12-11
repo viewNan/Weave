@@ -117,6 +117,11 @@ export class PracticeService {
     return { schema_version: 1, exported_at: this.clock().toISOString(), scope: selected ? 'current' : 'all', timezone: 'Asia/Tokyo', study_day_boundary: '04:00',
       numbering_last_allocated: row.numbering_last_allocated, sets, groups: JSON.parse(row.groups_json), items: JSON.parse(row.items_json), attempts: JSON.parse(row.attempts_json) };
   }
+  async evaluationItem(id: string) {
+    const item = await this.sql('SELECT * FROM practice_items WHERE id=?', id).first<PracticeItem>();
+    if (!item) throw new PracticeError('找不到该题目。', 404);
+    return item;
+  }
   private async item(id: string) {
     const item = await this.sql('SELECT * FROM practice_items WHERE id=?', id).first<PracticeItem>();
     if (!item) throw new PracticeError('找不到题目。', 404);

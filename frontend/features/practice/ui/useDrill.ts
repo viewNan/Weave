@@ -16,6 +16,7 @@ export function useDrill(prompt: string, disabled: boolean, inactive: boolean) {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [speaking, setSpeaking] = useState(false), [played, setPlayed] = useState(false);
   const [recording, setRecording] = useState(false), [requesting, setRequesting] = useState(false), [recorded, setRecorded] = useState('');
+  const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
   const [recordingSeconds, setRecordingSeconds] = useState(0), [recordedDuration, setRecordedDuration] = useState(0);
   const [error, setError] = useState(''), [countdown, setCountdown] = useState(resetCountdown), [now, setNow] = useState(0);
   const resources = useRef({ generation: 0, micGeneration: 0, recorderGeneration: 0, requesting: false, fallback: undefined as ReturnType<typeof setTimeout> | undefined, timer: undefined as ReturnType<typeof setInterval> | undefined,
@@ -41,7 +42,7 @@ export function useDrill(prompt: string, disabled: boolean, inactive: boolean) {
     stopRecording(); setSpeaking(false); setRequesting(false);
     if (!preserveRecorded) {
       if (resource.url) URL.revokeObjectURL(resource.url);
-      resource.url = ''; setRecorded(''); setRecordedDuration(0);
+      resource.url = ''; setRecorded(''); setRecordedBlob(null); setRecordedDuration(0);
     }
   }
   function stopActivity(preserveRecorded = false) {
@@ -64,6 +65,7 @@ export function useDrill(prompt: string, disabled: boolean, inactive: boolean) {
     latest.current.preferences = next; setPreferences(next);
     try { localStorage.setItem('practice-drill', serializeDrillPreferences(next)); } catch { /* Keep the in-memory choice. */ }
   }
+  function setAiReview(next: boolean) { savePreferences({ ...latest.current.preferences, aiReview: next }); }
   function startAutoRun() { autoStarted.current = true; playSpeech(true); }
   function setAuto(next: boolean) {
     savePreferences({ ...latest.current.preferences, auto: next });
@@ -177,7 +179,7 @@ export function useDrill(prompt: string, disabled: boolean, inactive: boolean) {
         stream!.getTracks().forEach(track => track.stop());
         if (recorderGeneration !== resources.current.recorderGeneration) return;
         clearInterval(resources.current.recordingTimer); setRecordingSeconds(0); setRecording(false);
-        if (chunks.length) { const url = URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType })); resources.current.url = url; setRecorded(url); setRecordedDuration(Math.max(1, Math.round((Date.now() - recordStartedAt) / 1000))); }
+        if (chunks.length) { const blob = new Blob(chunks, { type: recorder.mimeType }); setRecordedBlob(blob); const url = URL.createObjectURL(blob); resources.current.url = url; setRecorded(url); setRecordedDuration(Math.max(1, Math.round((Date.now() - recordStartedAt) / 1000))); }
       };
       recorder.onerror = () => { if (recorderGeneration === resources.current.recorderGeneration) { stop(); setError('录音失败，请重试。'); } };
       recorder.start();
@@ -190,8 +192,8 @@ export function useDrill(prompt: string, disabled: boolean, inactive: boolean) {
       if (generation === resources.current.micGeneration) { autoPipeline.current = false; setError(failure instanceof DOMException && (failure.name === 'NotAllowedError' || failure.name === 'SecurityError') ? '麦克风权限被拒绝，请在浏览器设置中允许。' : '无法打开麦克风，请检查设备。'); }
     } finally { if (generation === resources.current.micGeneration) { resources.current.requesting = false; setRequesting(false); } }
   }
-  return { preferences, configure, setAuto, pause, revealed, setRevealed, voice, speaking, played, play, stop,
-    recording, recordingSeconds, requesting, recorded, recordedDuration, record, stopRecording, error, countdown, now,
+  return { preferences, configure, setAuto, setAiReview, pause, revealed, setRevealed, voice, speaking, played, play, stop,
+    recording, recordingSeconds, requesting, recorded, recordedBlob, recordedDuration, record, stopRecording, error, countdown, now,
     start: () => { if (!disabled && !speaking) { unlockAudio(); updateClock(startCountdown(preferences.preset)); } },
     skip: () => transition(skipCountdown(clock.current)) };
 }

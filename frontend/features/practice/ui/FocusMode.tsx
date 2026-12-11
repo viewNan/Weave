@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, CalendarPlus, Check, ChevronDown, ExternalLink, Mic, Pause, Pencil, Play, RotateCcw, Settings2, Square, Timer } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
 import { Card } from '../../../components/ui/card';
@@ -12,7 +12,7 @@ import { displayCode, practiceQueue, ratingLabels, ratings, reorderQueue, roundS
 import ItemFields, { EditableField, FieldError, TypeInput, useFieldEditor, type FieldEditor, type SaveItem } from './ItemFields';
 import StrategyDrawer from './StrategyDrawer';
 import { ratingColors, ratingIcons, StarButton } from './PracticeViews';
-import { countdownPresets, finalSecondsWarning, formatDuration, roundTimingStats, remainingMs, speedPresets } from '../drill';
+import { type DrillEvaluation, countdownPresets, finalSecondsWarning, formatDuration, roundTimingStats, remainingMs, speedPresets } from '../drill';
 import { useDrill } from './useDrill';
 
 /** One card visit. The attempt id is kept so retries and re-ratings correct the same record. */
@@ -28,6 +28,7 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
   const { t } = useLanguage();
   const fieldEditor = useFieldEditor(onEditSave);
   const [editing, setEditing] = useState(false), [expanded, setExpanded] = useState(false);
+  const [showAiPanel, setShowAiPanel] = useState(false);
   const drillStop = useRef<(() => void) | null>(null);
   const exit = async () => { if (await fieldEditor.flush()) { drillStop.current?.(); onExit(); } };
   const dialog = useRef<HTMLDialogElement>(null), advance = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -90,7 +91,7 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
         {!showingSummary && <Button variant="ghost" className="h-11 px-2 text-xs text-muted-foreground" disabled={busy || editing || !!flash} onClick={() => void finish()}>{t('结束练习')}</Button>}
       </div>
     </header>
-    <div className="mx-auto w-full max-w-[680px] space-y-4 px-4 pt-6 pb-24 sm:pt-10">
+    <div className={`mx-auto w-full ${showAiPanel && !showingSummary ? "max-w-[1044px] lg:px-0" : "max-w-[680px]"} space-y-4 px-4 pt-6 pb-24 sm:pt-10`}>
       {error && <p role="alert" className="rounded-md border border-destructive/30 bg-background p-3 text-sm text-destructive">{t(error)}</p>}
       {showingSummary ? <Card className="space-y-5 p-5 text-center sm:p-8">
         <Check className="mx-auto text-emerald-700" size={30}/>
@@ -118,26 +119,28 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
           </div>;
         })()}
       </Card> : item && <>
-        <FocusCard key={`${session.round}-${item.id}`} item={item} drillStop={drillStop} expanded={expanded} onExpanded={setExpanded} flash={!!flash} busy={busy} editing={editing} fieldEditor={fieldEditor} onEdit={() => setEditing(true)} onEditDone={() => setEditing(false)} timing={timing} visit={session.visits[item.id]}
+        <FocusCard key={`${session.round}-${item.id}`} item={item} onPanelChange={setShowAiPanel} drillStop={drillStop} expanded={expanded} onExpanded={setExpanded} flash={!!flash} busy={busy} editing={editing} fieldEditor={fieldEditor} onEdit={() => setEditing(true)} onEditDone={() => setEditing(false)} timing={timing} visit={session.visits[item.id]}
           onTiming={() => setTiming(value => !value)} onStar={onStar}
           onNote={async note => {
             const visit = { ...visitFor(item.id), note };
             // Before a rating there is no record yet, so the note waits for it.
             if (!visit.rating) { keep(item.id, visit); return true; }
             return !!await save(item, visit, visit.rating);
-          }}/>
+          }}>
         <div className="grid grid-cols-3 gap-2 sm:gap-3" role="group" aria-label={t('本次评级')}>
           {ratings.map(value => { const Icon = ratingIcons[value], active = flash ? flash === value : session.visits[item.id]?.rating === value;
             return <Button key={value} variant="outline" aria-pressed={active} disabled={busy || !!flash || editing} className={`h-16 gap-2 text-base ${ratingColors[value]} ${active ? 'border-2 border-current bg-secondary' : 'bg-background'} ${flash === value ? 'disabled:opacity-100' : ''}`} onClick={() => void rate(value)}><Icon size={18}/>{t(ratingLabels[value])}</Button>; })}
         </div>
         <div className="flex justify-between"><Button variant="ghost" className="h-11 text-xs text-muted-foreground" disabled={busy || !!flash || editing || !session.index} onClick={() => go(session.index - 1)}>{t('上一题')}</Button><Button variant="ghost" className="h-11 text-xs text-muted-foreground" disabled={busy || !!flash || editing} onClick={() => go(session.index + 1)}>{t(session.visits[item.id]?.rating ? '下一题' : '跳过')}</Button></div>
+        </FocusCard>
       </>}
     </div>
     <StrategyDrawer open={strategy} onOpenChange={onStrategy}/>
   </dialog>;
 }
 
-function FocusCard({ item, drillStop, expanded, onExpanded, flash, busy, editing, fieldEditor, onEdit, onEditDone, timing, visit, onTiming, onStar, onNote }: {
+function FocusCard({ children, onPanelChange, item, drillStop, expanded, onExpanded, flash, busy, editing, fieldEditor, onEdit, onEditDone, timing, visit, onTiming, onStar, onNote }: {
+  children?: ReactNode; onPanelChange: (show: boolean) => void;
   drillStop: { current: (() => void) | null }; expanded: boolean; onExpanded: (value: boolean) => void; flash: boolean;
   item: PracticeItem; busy: boolean; editing: boolean; fieldEditor: FieldEditor; onEdit: () => void; onEditDone: () => void; timing: boolean; visit?: Visit; onTiming: () => void; onStar: (item: PracticeItem) => void; onNote: (note: string) => Promise<boolean>;
 }) {
@@ -147,10 +150,37 @@ function FocusCard({ item, drillStop, expanded, onExpanded, flash, busy, editing
   const drill = useDrill(item.prompt, disabled, editing || flash);
   useEffect(() => { drillStop.current = drill.stop; return () => { drillStop.current = null; }; });
   useEffect(() => { if (drill.preferences.auto && !expanded) onExpanded(true); }, [drill.preferences.auto, expanded, onExpanded]);
+  const [evalState, setEvalState] = useState<{ status: 'idle' | 'loading' | 'done' | 'error'; result?: DrillEvaluation; error?: string; showTranscript: boolean }>({ status: 'idle', showTranscript: false });
+  const evaluationRequest = useRef<AbortController | null>(null), evaluatedBlob = useRef<Blob | null>(null);
+  async function evaluate(blob: Blob) {
+    evaluationRequest.current?.abort();
+    const controller = new AbortController(); evaluationRequest.current = controller;
+    evaluatedBlob.current = blob;
+    setEvalState({ status: 'loading', showTranscript: false });
+    const form = new FormData(); form.append('audio', blob, 'recording'); form.append('itemId', item.id);
+    try {
+      const response = await fetch('/api/internal/practice/evaluate', { method: 'POST', body: form, signal: controller.signal });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || 'AI 点评服务暂不可用，请重试。');
+      if (!controller.signal.aborted) setEvalState({ status: 'done', result: body, showTranscript: false });
+    } catch (error) {
+      if (!controller.signal.aborted) setEvalState({ status: 'error', error: error instanceof Error ? error.message : 'AI 点评服务暂不可用，请重试。', showTranscript: false });
+    }
+  }
+  useEffect(() => {
+    evaluationRequest.current?.abort();
+    setEvalState({ status: 'idle', showTranscript: false });
+    return () => { evaluationRequest.current?.abort(); };
+  }, [drill.recordedBlob]);
+  useEffect(() => {
+    if (drill.preferences.aiReview && drill.recordedBlob && evaluatedBlob.current !== drill.recordedBlob) void evaluate(drill.recordedBlob);
+  }, [drill.preferences.aiReview, drill.recordedBlob]);
+  const showAiPanel = drill.preferences.aiReview || evalState.status !== 'idle';
+  useEffect(() => { onPanelChange(showAiPanel); }, [showAiPanel, onPanelChange]);
   const activeCountdown = drill.countdown.phase !== 'idle';
   const phaseLabel = { idle: '未开始', prep: '准备', speak: '作答', done: '完成' }[drill.countdown.phase];
   const speedLabels = ['标准 1.0x', '快 1.2x', '更快 1.35x'];
-  return <Card className="space-y-6 p-5 sm:p-8">
+  return <div className={showAiPanel ? "grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,680px)_340px] lg:items-start" : ""}><div className="min-w-0 space-y-4"><Card className="space-y-6 p-5 sm:p-8">
     <div className="flex flex-nowrap items-center justify-between gap-2"><span hidden={editing} title={displayCode(item)} className="min-w-0 truncate font-mono text-sm text-muted-foreground">{displayCode(item)}</span>{item.question_type && <span className="min-w-0 truncate text-xs text-muted-foreground">{item.question_type}</span>}<div className="flex shrink-0 items-center">
       {activeCountdown ? <span className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2"><span className="text-xs font-normal text-muted-foreground">{t(phaseLabel)}</span><span className={`text-xl font-bold tabular-nums ${finalSecondsWarning(drill.countdown, drill.now) ? 'text-red-600' : ''}`}>{Math.ceil(remainingMs(drill.countdown, drill.now) / 1000)}</span></span>
         : <Button variant="ghost" className="h-11 gap-1 px-2 text-xs text-muted-foreground" aria-pressed={timing} aria-label={t('计时器')} title={t('计时器')} onClick={onTiming}><Timer size={17}/>{timing && <Elapsed/>}</Button>}
@@ -164,6 +194,7 @@ function FocusCard({ item, drillStop, expanded, onExpanded, flash, busy, editing
         <Button variant="ghost" className={`h-8 px-1.5 text-xs ${expanded ? '-ml-1.5 font-medium text-foreground' : 'font-normal text-muted-foreground'}`} aria-expanded={expanded} disabled={disabled} onClick={() => { if (expanded) { drill.stop(); if (drill.preferences.auto) drill.setAuto(false); } onExpanded(!expanded); }}>{t('快反')} {expanded ? '▾' : '▸'}</Button>
         <div className="flex shrink-0 items-center gap-2">
           <label className={`flex h-8 cursor-pointer items-center text-xs text-muted-foreground ${expanded ? 'gap-1.5' : 'gap-2'}`}><span>{t('自动')}</span><Switch checked={drill.preferences.auto} aria-label={t('自动快反')} disabled={disabled} onClick={() => { const next = !drill.preferences.auto; if (next) onExpanded(true); drill.setAuto(next); }}/></label>
+          <label className="flex h-8 cursor-pointer items-center gap-1.5 text-xs text-muted-foreground"><span>{t('AI点评')}</span><Switch checked={drill.preferences.aiReview} aria-label={t('AI点评')} disabled={disabled} onClick={() => drill.setAiReview(!drill.preferences.aiReview)}/></label>
           {expanded && <DropdownMenu label={t('快反设置')} disabled={disabled} className="shrink-0" triggerClassName="h-8 w-8 !p-0 bg-background font-normal" trigger={<Settings2 size={15}/>}>
             {close => <>
               {(['blind', 'oneShot'] as const).map((key, index) => <DropdownMenuItem key={key} disabled={disabled} aria-pressed={drill.preferences[key]} onClick={() => { drill.configure({ ...drill.preferences, [key]: !drill.preferences[key] }); close(); }}><span className="w-4">{drill.preferences[key] ? '✓' : ''}</span>{t(index ? '只听一遍' : '盲听')}</DropdownMenuItem>)}
@@ -206,7 +237,31 @@ function FocusCard({ item, drillStop, expanded, onExpanded, flash, busy, editing
       {noting && <form className="flex gap-2" onSubmit={async event => { event.preventDefault(); setKept(await onNote(note)); }}><Input className="h-11 min-w-0 flex-1" autoFocus maxLength={2000} aria-label={t('练习备注（可选）')} placeholder={t('卡壳的词或要点')} value={note} onChange={event => { setNote(event.target.value); setKept(false); }}/><Button className="h-11" variant="outline" disabled={disabled}>{t('保存')}</Button></form>}
       {kept && <p role="status" className="text-xs text-muted-foreground">{t(visit?.rating ? '备注已保存。' : '备注会在本次评级时一起保存，跳过则不保存。')}</p>}
     </div>
-  </Card>;
+  </Card>{children}</div>
+    {showAiPanel && <Card aria-label={t('AI 点评')} className="min-w-0 space-y-4 bg-background p-5 lg:sticky lg:top-16">
+      <div className="flex items-center justify-between gap-2"><h3 className="text-xs font-medium text-muted-foreground">{t('AI 点评')}</h3>
+        {drill.recordedBlob && evalState.status !== 'loading' && <Button variant="ghost" className="h-8 px-2 text-xs font-normal text-muted-foreground" disabled={disabled} onClick={() => void evaluate(drill.recordedBlob!)}>{t(evalState.status === 'done' ? '重新评测' : '立即评测')}</Button>}
+      </div>
+      <div aria-live="polite">
+        {evalState.status === 'idle' && <p className="text-xs leading-6 text-muted-foreground">{t('录完后将对照参考稿给出红黄绿评分与改写建议。')}</p>}
+        {evalState.status === 'loading' && <p className="text-xs text-muted-foreground">{t('正在转写并对照参考稿评测…')}</p>}
+        {evalState.status === 'error' && <div className="space-y-3"><p role="alert" className="text-xs text-red-600">{t(evalState.error ?? 'AI 点评服务暂不可用，请重试。')}</p><Button variant="outline" className="h-8 text-xs font-normal text-muted-foreground" disabled={disabled || !drill.recordedBlob} onClick={() => void evaluate(drill.recordedBlob!)}>{t('重试')}</Button></div>}
+      </div>
+      {evalState.status === 'done' && evalState.result && (() => {
+        const result = evalState.result;
+        const color = { green: 'text-emerald-700', yellow: 'text-amber-600', red: 'text-red-600' }[result.level];
+        const dot = { green: 'bg-emerald-600', yellow: 'bg-amber-500', red: 'bg-red-600' }[result.level];
+        return <div className="space-y-4 break-words">
+          <div className="space-y-2"><div className={`flex items-center gap-2 ${color}`}><span className={`h-2.5 w-2.5 rounded-full ${dot}`}/><span className="text-sm">{t({ green: '过关', yellow: '待打磨', red: '需重练' }[result.level])}</span><span className={`ml-auto text-3xl font-bold tabular-nums ${color}`}>{result.score}</span></div><p className="text-sm text-foreground">{result.verdict}</p></div>
+          <section className="space-y-2 border-t pt-4"><h4 className="text-xs font-medium text-muted-foreground">{t('漏掉的要点')}</h4>{result.missing_points.length ? <ul className="list-disc space-y-1 pl-4 text-xs text-foreground">{result.missing_points.map((point, index) => <li key={index}>{point}</li>)}</ul> : <p className="text-xs text-muted-foreground">{t('要点已覆盖')}</p>}</section>
+          {result.fixes.length > 0 && <section className="space-y-3 border-t pt-4"><h4 className="text-xs font-medium text-muted-foreground">{t('表达改写')}</h4>{result.fixes.map((fix, index) => <div key={index} className="space-y-0.5 text-xs"><p className="text-muted-foreground">{fix.said}</p><p className="text-foreground">→ {fix.better}</p></div>)}</section>}
+          <div className="space-y-3 border-t pt-4"><Button variant="ghost" className="h-8 px-1 text-xs font-normal text-muted-foreground" aria-expanded={evalState.showTranscript} onClick={() => setEvalState(current => ({ ...current, showTranscript: !current.showTranscript }))}>{t(evalState.showTranscript ? '收起转写 ▾' : '查看转写 ▸')}</Button>
+            {evalState.showTranscript && <p className="whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-xs leading-6 text-muted-foreground">{result.transcript}</p>}
+          </div>
+        </div>;
+      })()}
+    </Card>}
+  </div>;
 }
 
 function Hint({ title, text, empty }: { title: string; text: string; empty: string }) {
