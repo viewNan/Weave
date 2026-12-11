@@ -89,7 +89,7 @@ export const tools: Tool[] = [
           'Calibrate with practice_list_questions(status="weak"). Generate questions in the existing dedicated 快反 category (or create it through import); omit ID and CODE to avoid overwriting by identifier.',
           'practice_import(set_id, text, preview=true) -> require 0 errors AND updated=0. Only append AI-generated drill questions in the dedicated category; if updates appear, ask for confirmation. Never archive without confirmation.',
           'practice_import(set_id, identical text, preview=false) immediately after a clean append-only preview. Existing revision/conflict and archived-item checks remain in force.',
-          'Refresh practice_overview to get the drill group id -> practice_add_plan(day=overview.study_day, title="快反", group_ids=[drill_group_id]) for today -> report category, added/unchanged counts and plan. No manual copying.',
+          'Refresh practice_overview to get the drill group id. Check overview.plans for an existing non-archived plan on overview.study_day that covers the drill category (group_ids includes drill_group_id) or has title="快反"; reuse it instead of creating a duplicate. Only if none exists, call practice_add_plan(day=overview.study_day, title="快反", group_ids=[drill_group_id]) for today -> report category, added/unchanged counts and plan. No manual copying.',
         ],
       };
     },

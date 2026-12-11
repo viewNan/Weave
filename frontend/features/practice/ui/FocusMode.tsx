@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, CalendarPlus, Check, ChevronDown, ExternalLink, Mic, Pencil, Play, Settings2, Square, Timer } from 'lucide-react';
+import { ArrowLeft, CalendarPlus, Check, ChevronDown, ExternalLink, Mic, Pause, Pencil, Play, RotateCcw, Settings2, Square, Timer } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
 import { Card } from '../../../components/ui/card';
 import { DropdownMenu, DropdownMenuItem } from '../../../components/ui/dropdown-menu';
@@ -142,26 +142,25 @@ function FocusCard({ item, drillStop, expanded, onExpanded, flash, busy, editing
   const disabled = busy || editing || flash;
   const drill = useDrill(item.prompt, disabled, editing || flash);
   useEffect(() => { drillStop.current = drill.stop; return () => { drillStop.current = null; }; });
+  useEffect(() => { if (drill.preferences.auto && !expanded) onExpanded(true); }, [drill.preferences.auto, expanded, onExpanded]);
   const activeCountdown = drill.countdown.phase !== 'idle';
   const phaseLabel = { idle: '未开始', prep: '准备', speak: '作答', done: '完成' }[drill.countdown.phase];
   const speedLabels = ['标准 1.0x', '快 1.2x', '更快 1.35x'];
   return <Card className="space-y-6 p-5 sm:p-8">
-    <div className="flex items-center justify-between gap-2"><span hidden={editing} title={displayCode(item)} className="min-w-0 truncate font-mono text-sm text-muted-foreground">{displayCode(item)}</span>{item.question_type && <span className="text-xs text-muted-foreground">{item.question_type}</span>}<div className="flex shrink-0 items-center">
-      {activeCountdown ? <span aria-label={t(phaseLabel)} className={`px-2 text-xl font-bold tabular-nums ${finalSecondsWarning(drill.countdown, drill.now) ? 'text-red-600' : ''}`}>{Math.ceil(remainingMs(drill.countdown, drill.now) / 1000)}</span>
+    <div className="flex flex-nowrap items-center justify-between gap-2"><span hidden={editing} title={displayCode(item)} className="min-w-0 truncate font-mono text-sm text-muted-foreground">{displayCode(item)}</span>{item.question_type && <span className="min-w-0 truncate text-xs text-muted-foreground">{item.question_type}</span>}<div className="flex shrink-0 items-center">
+      {activeCountdown ? <span className="flex shrink-0 items-center gap-1 whitespace-nowrap px-2"><span className="text-xs font-normal text-muted-foreground">{t(phaseLabel)}</span><span className={`text-xl font-bold tabular-nums ${finalSecondsWarning(drill.countdown, drill.now) ? 'text-red-600' : ''}`}>{Math.ceil(remainingMs(drill.countdown, drill.now) / 1000)}</span></span>
         : <Button variant="ghost" className="h-11 gap-1 px-2 text-xs text-muted-foreground" aria-pressed={timing} aria-label={t('计时器')} title={t('计时器')} onClick={onTiming}><Timer size={17}/>{timing && <Elapsed/>}</Button>}
       <Button variant="ghost" size="icon" className="h-11 w-11" disabled={disabled} aria-label={t('编辑题目')} onClick={onEdit}><Pencil size={16}/></Button>
       <StarButton item={item} busy={disabled} onStar={onStar}/></div></div>
     {editing && <div className="space-y-3"><EditableField item={item} field="code" editor={fieldEditor}/><label className="block space-y-1 text-sm"><span>{t('题目分类')}</span><div onBlur={() => { if (!fieldEditor.get('question_type')?.error) void fieldEditor.save('question_type'); }}><TypeInput value={fieldEditor.get('question_type')?.value ?? item.question_type} onChange={value => { fieldEditor.begin(item, 'question_type'); fieldEditor.change('question_type', value); void fieldEditor.save('question_type'); }}/></div></label><FieldError field="question_type" editor={fieldEditor}/><ItemFields item={item} editor={fieldEditor} busy={busy} onDone={onEditDone}/><Button variant="outline" disabled={busy} onClick={async () => { if (await fieldEditor.flush()) onEditDone(); }}>{t('完成编辑')}</Button></div>}
     {!editing && expanded && drill.preferences.blind && <Button variant="outline" className="h-11 w-full font-normal" aria-expanded={drill.revealed} disabled={disabled} onClick={() => drill.setRevealed(value => !value)}>{t(drill.revealed ? '隐藏题目' : '显示题目')}</Button>}
     <h2 hidden={editing || (expanded && drill.preferences.blind && !drill.revealed)} className="whitespace-pre-wrap break-words py-4 text-center text-xl font-semibold leading-9 sm:text-2xl sm:leading-10">{item.prompt}</h2>
-    <div className="border-t pt-2">
-      <Button variant="ghost" className="h-9 px-2 text-xs font-normal text-muted-foreground" aria-expanded={expanded} disabled={disabled} onClick={() => { if (expanded) drill.stop(); onExpanded(!expanded); }}>{t('快反')} {expanded ? '▾' : '▸'}</Button>
-      {expanded && <div className="space-y-2 border-t pt-2">
-        <div className="flex flex-nowrap items-center gap-1">
-          <Button variant="outline" className="h-9 shrink-0 !gap-1 !px-2 text-xs font-normal whitespace-nowrap" title={t('日语朗读')} disabled={disabled || (!drill.speaking && (!drill.voice || (drill.preferences.blind && drill.preferences.oneShot && drill.played)))} onClick={() => drill.speaking ? drill.stop() : drill.play()}>{drill.speaking ? <Square size={14}/> : <Play size={14}/>}<span>{t(drill.speaking ? '停止播放' : '朗读')}</span></Button>
-          <Button variant="outline" className="h-9 shrink-0 !gap-1 !px-2 text-xs font-normal whitespace-nowrap" disabled={disabled || drill.requesting} onClick={() => drill.recording ? drill.stopRecording() : void drill.record()}>{drill.recording ? <Square size={14}/> : <Mic size={14}/>}<span>{t(drill.recording ? '停止录音' : '录音')}</span></Button>
-          <Button variant="outline" className="h-9 shrink-0 !px-2 text-xs font-normal whitespace-nowrap" disabled={disabled || drill.speaking || drill.preferences.preset === 'off'} onClick={activeCountdown && drill.countdown.phase !== 'done' ? drill.skip : drill.start}>{t(activeCountdown && drill.countdown.phase !== 'done' ? '下一阶段' : '倒计时')}</Button>
-          <DropdownMenu label={t('快反设置')} disabled={disabled} className="ml-auto shrink-0" triggerClassName="h-9 w-9 !p-0 font-normal" trigger={<Settings2 size={15}/>}>
+    <div className={`rounded-xl border border-border bg-muted/40 ${expanded ? 'p-3 space-y-2.5' : 'px-3 py-1.5'}`}>
+      <div className="flex items-center justify-between gap-2">
+        <Button variant="ghost" className={`h-8 px-1.5 text-xs ${expanded ? '-ml-1.5 font-medium text-foreground' : 'font-normal text-muted-foreground'}`} aria-expanded={expanded} disabled={disabled} onClick={() => { if (expanded) { drill.stop(); if (drill.preferences.auto) drill.setAuto(false); } onExpanded(!expanded); }}>{t('快反')} {expanded ? '▾' : '▸'}</Button>
+        <div className="flex shrink-0 items-center gap-2">
+          <label className={`flex h-8 cursor-pointer items-center text-xs text-muted-foreground ${expanded ? 'gap-1.5' : 'gap-2'}`}><span>{t('自动')}</span><Switch checked={drill.preferences.auto} aria-label={t('自动快反')} disabled={disabled} onClick={() => { const next = !drill.preferences.auto; if (next) onExpanded(true); drill.setAuto(next); }}/></label>
+          {expanded && <DropdownMenu label={t('快反设置')} disabled={disabled} className="shrink-0" triggerClassName="h-8 w-8 !p-0 bg-background font-normal" trigger={<Settings2 size={15}/>}>
             {close => <>
               {(['blind', 'oneShot'] as const).map((key, index) => <DropdownMenuItem key={key} disabled={disabled} aria-pressed={drill.preferences[key]} onClick={() => { drill.configure({ ...drill.preferences, [key]: !drill.preferences[key] }); close(); }}><span className="w-4">{drill.preferences[key] ? '✓' : ''}</span>{t(index ? '只听一遍' : '盲听')}</DropdownMenuItem>)}
               <div className="my-1 border-t"/>
@@ -169,14 +168,27 @@ function FocusCard({ item, drillStop, expanded, onExpanded, flash, busy, editing
               <div className="my-1 border-t"/>
               {countdownPresets.map(preset => <DropdownMenuItem key={preset} disabled={disabled} aria-pressed={drill.preferences.preset === preset} onClick={() => { drill.configure({ ...drill.preferences, preset }); close(); }}><span className="w-4">{drill.preferences.preset === preset ? '✓' : ''}</span>{t(preset === 'off' ? '关闭' : `${preset.replace('+', 's+')}s`)}</DropdownMenuItem>)}
             </>}
-          </DropdownMenu>
+          </DropdownMenu>}
         </div>
-        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span role="status">{t(phaseLabel)}</span>{activeCountdown && <Button variant="ghost" className="h-8 px-2 text-xs font-normal" disabled={disabled} onClick={drill.stop}>{t('重置')}</Button>}</div>
+      </div>
+      {expanded && <>
+        <div className="flex flex-nowrap items-center justify-between gap-1">
+          <div className="flex flex-nowrap items-center gap-1">
+            <Button variant="outline" className="h-8 bg-background shrink-0 !gap-1 !px-1 text-xs font-normal whitespace-nowrap" title={t('日语朗读')} disabled={disabled || (!drill.speaking && (!drill.voice || (drill.preferences.blind && drill.preferences.oneShot && drill.played)))} onClick={() => drill.speaking ? drill.stop() : drill.play()}>{drill.speaking ? <Square size={14}/> : <Play size={14}/>}<span>{t(drill.speaking ? '停止播放' : '朗读')}</span></Button>
+            <Button variant="outline" className="h-8 bg-background shrink-0 !gap-1 !px-1 text-xs font-normal whitespace-nowrap" disabled={disabled || drill.requesting} onClick={() => drill.recording ? drill.stopRecording() : void drill.record()}>{drill.recording ? <Square size={14}/> : <Mic size={14}/>}<span>{t(drill.recording ? '停止录音' : '录音')}</span></Button>
+            <Button variant="outline" className="h-8 bg-background shrink-0 !px-1 text-xs font-normal whitespace-nowrap" disabled={disabled || drill.speaking || drill.preferences.preset === 'off'} onClick={activeCountdown && drill.countdown.phase !== 'done' ? drill.skip : drill.start}>{t(activeCountdown && drill.countdown.phase !== 'done' ? '下一阶段' : '倒计时')}</Button>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {(drill.speaking || drill.recording || (activeCountdown && drill.countdown.phase !== 'done')) && <Button variant="ghost" size="icon" className="h-8 w-8 !p-0 text-muted-foreground" aria-label={t('暂停')} title={t('暂停')} disabled={disabled} onClick={drill.pause}><Pause size={15}/></Button>}
+            {activeCountdown && <Button variant="ghost" size="icon" className="h-8 w-8 !p-0 text-muted-foreground" aria-label={t('重置')} title={t('重置')} disabled={disabled} onClick={drill.stop}><RotateCcw size={15}/></Button>}
+          </div>
+        </div>
+        <span role="status" className="sr-only">{t(phaseLabel)}</span>
         {!drill.voice && <p role="status" className="text-xs text-muted-foreground">{t('未找到 ja-JP 语音，请安装日语语音包后重试。')}</p>}
         {drill.preferences.blind && drill.preferences.oneShot && drill.played && <p className="text-xs text-muted-foreground">{t('本题已朗读一次。')}</p>}
         {drill.error && <p role="alert" className="text-xs text-red-600">{t(drill.error)}</p>}
-        {drill.recorded && <audio className="h-9 w-full" controls src={drill.recorded} aria-label={t('回放录音')}/>}
-      </div>}
+        {drill.recorded && <audio className="h-8 w-full" controls src={drill.recorded} aria-label={t('回放录音')}/>}
+      </>}
     </div>
     <div hidden={editing} className="space-y-3">
       {hints < 1 ? <Button variant="outline" className="h-11 w-full" onClick={() => setHints(1)}>{t('显示提示词')}</Button> : <Hint title={t('关键词提示')} text={item.outline} empty={t('暂无要点')}/>}

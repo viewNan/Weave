@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { advanceCountdown, chunkJapanese, defaultDrillPreferences, estimateTtsDuration, finalSecondsWarning, parseDrillPreferences, remainingMs, resetCountdown, serializeDrillPreferences, skipCountdown, startCountdown } from '../features/practice/drill.ts';
+import { advanceCountdown, chunkJapanese, defaultDrillPreferences, estimateTtsDuration, finalSecondsWarning, parseDrillPreferences, pickJapaneseVoice, remainingMs, resetCountdown, serializeDrillPreferences, skipCountdown, startCountdown } from '../features/practice/drill.ts';
 import { messages, translate } from '../shared/i18n/messages.ts';
 
 test('Japanese chunks retain punctuation, split newlines and bound long utterances', () => {
@@ -67,19 +67,21 @@ test('TTS watchdog scales with Japanese character count and rate', () => {
 });
 
 test('drill preferences parse missing, corrupt, partial and out-of-range values safely', () => {
+  assert.equal(defaultDrillPreferences.auto, false);
+  assert.deepEqual(parseDrillPreferences('{"auto":true}'), { ...defaultDrillPreferences, auto: true });
   assert.equal(defaultDrillPreferences.preset, '5+30');
   for (const source of [null, '', '{bad', 'null', '42', '[]', '{}']) assert.deepEqual(parseDrillPreferences(source), defaultDrillPreferences);
   assert.deepEqual(parseDrillPreferences('{"blind":true}'), { ...defaultDrillPreferences, blind: true });
-  assert.deepEqual(parseDrillPreferences('{"blind":"true","oneShot":1,"rate":2,"preset":"5+90"}'), defaultDrillPreferences);
-  for (const rate of [1, 1.2, 1.35] as const) for (const preset of ['off', '5+30', '5+60'] as const) {
-    const preferences = { blind: true, oneShot: true, rate, preset };
+  assert.deepEqual(parseDrillPreferences('{"auto":"true","blind":"true","oneShot":1,"rate":2,"preset":"5+90"}'), defaultDrillPreferences);
+  for (const auto of [false, true]) for (const rate of [1, 1.2, 1.35] as const) for (const preset of ['off', '5+30', '5+60'] as const) {
+    const preferences = { auto, blind: true, oneShot: true, rate, preset };
     assert.deepEqual(parseDrillPreferences(serializeDrillPreferences(preferences)), preferences);
-    assert.deepEqual(Object.keys(JSON.parse(serializeDrillPreferences(preferences))), ['blind', 'oneShot', 'rate', 'preset']);
+    assert.deepEqual(Object.keys(JSON.parse(serializeDrillPreferences(preferences))), ['auto', 'blind', 'oneShot', 'rate', 'preset']);
   }
 });
 
 test('drill copy uses the supported Chinese and English UI languages', () => {
-  for (const zh of ['快反', '盲听', '只听一遍', '录音', '倒计时', '5s+30s']) {
+  for (const zh of ['自动', '自动快反', '暂停', '快反', '盲听', '只听一遍', '录音', '倒计时', '5s+30s']) {
     assert.ok(messages[zh], zh);
     assert.equal(translate('zh-CN', zh), zh);
     assert.equal(translate('en', zh), messages[zh]);
@@ -98,4 +100,27 @@ test('long sentences split at the comma nearest 90, falling back only without co
   assert.deepEqual(chunkJapanese('あ'.repeat(85) + '、' + 'い'.repeat(40) + '。'), ['あ'.repeat(85) + '、', 'い'.repeat(40) + '。']);
   assert.deepEqual(chunkJapanese('𠮷'.repeat(200) + '。'), ['𠮷'.repeat(90), '𠮷'.repeat(90), '𠮷'.repeat(20) + '。']);
   assert.deepEqual(chunkJapanese('あ'.repeat(90)), ['あ'.repeat(90)]);
+});
+
+test('Japanese voice selection ranks quality, default and local voices with stable ties', () => {
+  const basic = { lang: 'ja-JP', name: 'Basic', default: false, localService: false };
+  const local = { ...basic, localService: true };
+  const preferred = { ...basic, default: true };
+  const natural = { ...basic, name: 'Natural' };
+  assert.equal(pickJapaneseVoice([]), undefined);
+  assert.equal(pickJapaneseVoice([{ ...natural, lang: 'en-US' }, { ...basic, lang: 'ja' }, { ...basic, lang: 'ja-CN' }]), undefined);
+  assert.equal(pickJapaneseVoice([basic, local]), local);
+  assert.equal(pickJapaneseVoice([local, preferred]), preferred);
+  for (const name of ['Premium', 'Enhanced', 'Natural', 'Neural', 'Siri', 'Google']) {
+    const quality = { ...natural, name };
+    assert.equal(pickJapaneseVoice([{ ...preferred, localService: true }, quality]), quality);
+  }
+  assert.equal(pickJapaneseVoice([natural, { ...natural, default: true }])?.default, true);
+  const naturalLocal = { ...natural, localService: true };
+  assert.equal(pickJapaneseVoice([natural, naturalLocal]), naturalLocal);
+  for (const lang of ['ja-JP', 'ja_JP', 'JA-jp']) assert.equal(pickJapaneseVoice([{ ...basic, lang }])?.lang, lang);
+  const tied = { ...natural };
+  const voices = Object.freeze([basic, natural, tied]);
+  assert.equal(pickJapaneseVoice(voices), natural);
+  assert.deepEqual(voices, [basic, natural, tied]);
 });

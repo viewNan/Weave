@@ -69,6 +69,13 @@ test('MCP drill guide, prompts and append-only hands-off workflow', async () => 
     assert.equal(prompt.messages[0].role, 'user');
     assert.match(prompt.messages[0].content.text, /practice_drill_guide/u);
   }
+  const generate = (await rpc('prompts/get', { name: 'quick_drill_generate' })).result.messages[0].content.text;
+  for (const instruction of [guide.workflow.join('\n'), generate]) {
+    assert.match(instruction, /overview\.plans.*existing non-archived plan on overview\.study_day/u);
+    assert.match(instruction, /covers the drill category.*group_ids.*or has title="快反"/u);
+    assert.match(instruction, /reuse it instead of creating a duplicate/u);
+    assert.match(instruction, /Only if none exists, call practice_add_plan/u);
+  }
   for (const params of [undefined, null, [], {}, { name: 'unknown' }, { name: 'toString' }, { name: 42 }])
     assert.equal((await rpc('prompts/get', params)).error.code, -32602);
   assert.deepEqual((await rpc('prompts/list', { cursor: 'opaque', _meta: { progressToken: 'list' } })).result,

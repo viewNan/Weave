@@ -4,19 +4,21 @@ import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import { JsxEmit, ModuleKind, transpileModule } from 'typescript';
 import * as helpers from '../features/practice/drill.ts';
+import { translate } from '../shared/i18n/messages.ts';
 import type { useDrill } from '../features/practice/ui/useDrill';
 
 /** Minimal hook host to exercise browser resources without a DOM or new test dependency. */
-function mountDrill(options: { japanese?: boolean; microphone?: () => Promise<unknown>; unsupported?: boolean; preferences?: helpers.DrillPreferences; storageError?: boolean; server?: boolean } = {}) {
+function mountDrill(options: { japanese?: boolean; audio?: 'absent' | 'suspended'; microphone?: () => Promise<unknown>; unsupported?: boolean; preferences?: helpers.DrillPreferences; storageError?: boolean; server?: boolean } = {}) {
   const slots: any[] = [], effects: { dependencies: unknown[]; cleanup?: () => void }[] = [];
   let cursor = 0, effectCursor = 0, disabled = false, inactive = false;
   const pending: (() => void)[] = [];
   const listeners = new Map<string, () => void>(), voiceListeners = new Map<string, () => void>();
   const timeouts = new Map<number, () => void>(), intervals = new Map<number, () => void>();
   let timerId = 0, cancels = 0, stoppedTracks = 0, revoked = 0, beeps = 0, audioClosed = 0, time = Date.now();
-  const utterances: any[] = [], recorders: any[] = [];
+  const utterances: any[] = [], recorders: any[] = [], pulses: any[] = [];
+  const saved: string[] = [];
   const stream = { getTracks: () => [{ stop: () => { stoppedTracks++; } }] };
-  let voices = options.japanese === false ? [{ lang: 'en-US' }] : [{ lang: 'ja-JP' }];
+  let voices = options.japanese === false ? [{ lang: 'en-US' }] : [{ lang: 'ja-JP', name: 'Basic', default: false, localService: true }, { lang: 'ja-JP', name: 'Natural', default: false, localService: true }];
   const speechSynthesis = { getVoices: () => voices, cancel: () => { cancels++; }, speak: (utterance: unknown) => utterances.push(utterance),
     addEventListener: (event: string, listener: () => void) => voiceListeners.set(event, listener), removeEventListener: (event: string) => voiceListeners.delete(event) };
   class Recorder {
@@ -28,13 +30,22 @@ function mountDrill(options: { japanese?: boolean; microphone?: () => Promise<un
     finish() { this.ondataavailable?.({ data: new Blob(['recording']) }); this.onstop?.(); }
   }
   class Audio {
-    state = 'running'; currentTime = 0;
+    state = options.audio === 'suspended' ? 'suspended' : 'running'; currentTime = 10;
     resume() { return Promise.resolve(); }
     close() { audioClosed++; return Promise.resolve(); }
-    createOscillator() { return { frequency: { value: 0 }, connect() {}, disconnect() {}, start() { beeps++; }, stop() {} }; }
-    createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} }; }
+    createOscillator() {
+      const pulse = { frequency: { value: 0 }, startAt: 0, stopAt: 0, disconnected: false, onended: undefined as (() => void) | undefined,
+        connect() {}, disconnect() { this.disconnected = true; }, start(at: number) { beeps++; this.startAt = at; }, stop(at: number) { this.stopAt = at; } };
+      pulses.push(pulse); return pulse;
+    }
+    createGain() {
+      const pulse = pulses.at(-1);
+      return { gain: { setValueAtTime(value: number, at: number) { pulse.gainStart = [value, at]; },
+        exponentialRampToValueAtTime(value: number, at: number) { pulse.gainEnd = [value, at]; } },
+        connect() {}, disconnect() { pulse.gainDisconnected = true; } };
+    }
   }
-  const localStorage = { getItem: () => { if (options.storageError) throw new Error('storage denied'); return JSON.stringify(options.preferences ?? helpers.defaultDrillPreferences); }, setItem: (_key: string, _value: string) => {} };
+  const localStorage = { getItem: () => { if (options.storageError) throw new Error('storage denied'); return JSON.stringify(options.preferences ?? helpers.defaultDrillPreferences); }, setItem: (key: string, value: string) => { assert.equal(key, 'practice-drill'); saved.push(value); } };
   const document = { hidden: false, addEventListener: (event: string, listener: () => void) => listeners.set(event, listener), removeEventListener: (event: string) => listeners.delete(event) };
   const react = {
     useState(initial: unknown) {
@@ -56,7 +67,7 @@ function mountDrill(options: { japanese?: boolean; microphone?: () => Promise<un
   runInNewContext(compiled, { exports, require: (name: string) => name === 'react' ? react : helpers,
     window: options.server ? undefined : { speechSynthesis }, navigator: { mediaDevices: options.unsupported ? undefined : { getUserMedia: options.microphone ?? (async () => stream) } },
     document, localStorage, MediaRecorder: Recorder, SpeechSynthesisUtterance: class { text: string; constructor(text: string) { this.text = text; } },
-    Blob, DOMException, AudioContext: Audio, Date: { now: () => time }, URL: { createObjectURL: (blob: Blob) => { assert.equal(blob.type, 'audio/browser-choice'); return 'blob:test'; }, revokeObjectURL: () => { revoked++; } },
+    Blob, DOMException, AudioContext: options.audio === 'absent' ? undefined : Audio, Date: { now: () => time }, URL: { createObjectURL: (blob: Blob) => { assert.equal(blob.type, 'audio/browser-choice'); return 'blob:test'; }, revokeObjectURL: () => { revoked++; } },
     setTimeout: (callback: () => void) => { const id = ++timerId; timeouts.set(id, callback); return id; }, clearTimeout: (id: number) => timeouts.delete(id),
     setInterval: (callback: () => void) => { const id = ++timerId; intervals.set(id, callback); return id; }, clearInterval: (id: number) => intervals.delete(id),
   });
@@ -67,13 +78,14 @@ function mountDrill(options: { japanese?: boolean; microphone?: () => Promise<un
     return result;
   }
   const firstRender = render(!options.server);
-  return { render, firstRender, utterances, recorders, timeouts, intervals, stream,
+  return { render, firstRender, saved, utterances, recorders, pulses, timeouts, intervals, stream,
     counts: () => ({ cancels, stoppedTracks, revoked, beeps, audioClosed }),
     elapse: (ms: number) => { time += ms; [...intervals.values()].forEach(callback => callback()); },
     disable: () => { disabled = true; inactive = true; render(); },
     busy: () => { disabled = true; render(); },
     hidden: () => { document.hidden = true; listeners.get('visibilitychange')?.(); },
-    setJapanese: () => { voices = [{ lang: 'ja-JP' }]; voiceListeners.get('voiceschanged')?.(); },
+    setJapanese: () => { voices = [{ lang: 'ja-JP', name: 'Basic', default: false, localService: true }, { lang: 'ja-JP', name: 'Natural', default: false, localService: true }]; voiceListeners.get('voiceschanged')?.(); },
+    replayEffects: () => { effects.forEach(effect => effect.cleanup?.()); effects.length = 0; render(); },
     unmount: () => effects.forEach(effect => effect.cleanup?.()),
     listeners, voiceListeners };
 }
@@ -85,6 +97,7 @@ test('speech requires Japanese voice, updates voices, queues chunks and starts c
   host.setJapanese(); host.render().play();
   assert.equal(host.utterances.length, 1);
   assert.equal(host.utterances[0].voice.lang, 'ja-JP');
+  assert.equal(host.utterances[0].voice.name, 'Natural');
   host.utterances[0].onend(); host.utterances[0].onend();
   assert.equal(host.utterances.length, 2);
   host.utterances[1].onend();
@@ -99,7 +112,7 @@ test('speech requires Japanese voice, updates voices, queues chunks and starts c
 
 test('missing onend watchdog completes, one-shot blocks replay and stale events cannot restart', () => {
   const host = mountDrill();
-  host.render().configure({ blind: true, oneShot: true, rate: 1.2, preset: '5+60' });
+  host.render().configure({ auto: false, blind: true, oneShot: true, rate: 1.2, preset: '5+60' });
   host.render().play();
   for (let index = 0; index < 2; index++) [...host.timeouts.values()][0]();
   assert.equal(host.render().countdown.phase, 'prep');
@@ -112,22 +125,70 @@ test('missing onend watchdog completes, one-shot blocks replay and stale events 
   host.unmount();
 });
 
-test('countdown transition beeps, manual start and cleanup close audio resources', () => {
-  const host = mountDrill();
-  host.render().start(); host.render();
-  host.elapse(5100);
-  assert.equal(host.render().countdown.phase, 'speak');
-  assert.equal(host.counts().beeps, 1);
-  host.elapse(30_000);
-  assert.equal(host.render().countdown.phase, 'done');
-  assert.equal(host.counts().beeps, 2);
-  host.unmount();
-  assert.equal(host.counts().audioClosed, 1);
+test('timer and skip transitions play a high single beep then a lower double beep with cleanup', () => {
+  for (const manual of [false, true]) {
+    const host = mountDrill();
+    host.render().start(); host.render();
+    assert.equal(host.pulses.length, 0);
+    if (manual) host.render().skip(); else host.elapse(5100);
+    assert.equal(host.render().countdown.phase, 'speak');
+    assert.equal(host.counts().beeps, 1);
+    if (manual) host.render().skip(); else host.elapse(30_000);
+    assert.equal(host.render().countdown.phase, 'done');
+    assert.equal(host.counts().beeps, 3);
+    assert.deepEqual(host.pulses.map(pulse => pulse.frequency.value), [880, 520, 520]);
+    assert.deepEqual(host.pulses.map(pulse => pulse.startAt), [10, 10, 10.16]);
+    host.pulses.forEach((pulse, index) => {
+      const duration = index === 0 ? 0.12 : 0.10;
+      assert.equal(pulse.stopAt, pulse.startAt + duration);
+      assert.deepEqual(pulse.gainStart, [0.035, pulse.startAt]);
+      assert.deepEqual(pulse.gainEnd, [0.001, pulse.stopAt]);
+      pulse.onended();
+      assert.equal(pulse.disconnected, true);
+      assert.equal(pulse.gainDisconnected, true);
+    });
+    host.render().skip();
+    assert.equal(host.counts().beeps, 3);
+    host.unmount();
+    assert.equal(host.counts().audioClosed, 1);
+  }
+});
+
+test('countdown and skip work when Web Audio is unavailable or suspended', () => {
+  for (const audio of ['absent', 'suspended'] as const) {
+    const host = mountDrill({ audio });
+    host.render().start(); host.render(); host.elapse(5100);
+    assert.equal(host.render().countdown.phase, 'speak');
+    host.render().skip();
+    assert.equal(host.render().countdown.phase, 'done');
+    assert.equal(host.counts().beeps, 0);
+    host.unmount();
+  }
+});
+
+test('replaying prompts preserves completed audio while reset and new recording clear it', async () => {
+  for (const clear of ['reset', 'record', 'inactive', 'unmount']) {
+    const host = mountDrill();
+    await host.render().record(); host.render().stopRecording(); host.recorders[0].finish();
+    host.render().start(); host.render(); host.render().play();
+    assert.equal(host.render().recorded, 'blob:test');
+    assert.equal(host.render().countdown.phase, 'idle');
+    assert.equal(host.counts().revoked, 0);
+    host.utterances[0].onend(); host.utterances[1].onend();
+    assert.equal(host.render().recorded, 'blob:test');
+    if (clear === 'reset') host.render().stop();
+    else if (clear === 'record') await host.render().record();
+    else if (clear === 'inactive') host.disable();
+    else host.unmount();
+    assert.equal(host.render().recorded, '');
+    assert.equal(host.counts().revoked, 1);
+    if (clear !== 'unmount') host.unmount();
+  }
 });
 
 test('speech errors are visible and an utterance that never started can retry in one-shot mode', () => {
   const host = mountDrill();
-  host.render().configure({ blind: true, oneShot: true, rate: 1, preset: 'off' });
+  host.render().configure({ auto: false, blind: true, oneShot: true, rate: 1, preset: 'off' });
   host.render().play(); host.utterances[0].onerror();
   assert.match(host.render().error, /朗读失败/u);
   assert.equal(host.render().played, false);
@@ -241,10 +302,160 @@ test('hidden tab cancels TTS and countdown but preserves completed playback unti
   assert.equal(host.counts().revoked, 1);
 });
 
+const autoPreferences = { ...helpers.defaultDrillPreferences, auto: true };
+function finishSpeech(host: ReturnType<typeof mountDrill>) {
+  host.utterances[0].onend(); host.utterances[1].onend();
+}
+
+test('auto on card entry plays once, counts down, records on speak and keeps the clip on done', async () => {
+  for (const manual of [false, true]) {
+    const host = mountDrill({ preferences: autoPreferences });
+    host.render();
+    assert.equal(host.render().speaking, true);
+    assert.equal(host.utterances.length, 1);
+    finishSpeech(host);
+    assert.equal(host.render().countdown.phase, 'prep');
+    if (manual) host.render().skip(); else host.elapse(5100);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(host.render().countdown.phase, 'speak');
+    assert.equal(host.render().recording, true);
+    assert.equal(host.recorders.length, 1);
+    if (manual) host.render().skip(); else host.elapse(30_000);
+    assert.equal(host.render().countdown.phase, 'done');
+    assert.equal(host.recorders[0].state, 'inactive');
+    host.recorders[0].finish();
+    assert.equal(host.render().recorded, 'blob:test');
+    assert.equal(host.counts().revoked, 0);
+    assert.equal(host.counts().beeps, 3);
+    host.setJapanese(); host.render(); host.elapse(60_000); host.render();
+    assert.equal(host.utterances.length, 2);
+    assert.equal(host.recorders.length, 1);
+    host.unmount();
+  }
+});
+
+test('initial effect cleanup does not consume auto-start before voices load', () => {
+  const host = mountDrill({ preferences: autoPreferences, japanese: false });
+  host.replayEffects(); host.setJapanese(); host.render();
+  assert.equal(host.render().speaking, true);
+  assert.equal(host.utterances.length, 1);
+  host.unmount();
+});
+
+test('auto without countdown records immediately after all speech chunks finish', async () => {
+  const host = mountDrill({ preferences: { ...autoPreferences, preset: 'off' } });
+  host.render();
+  host.utterances[0].onend();
+  assert.equal(host.recorders.length, 0);
+  host.utterances[1].onend(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(host.render().countdown.phase, 'idle');
+  assert.equal(host.render().recording, true);
+  host.render().pause(); host.recorders[0].finish();
+  assert.equal(host.render().recorded, 'blob:test');
+  host.unmount();
+});
+
+test('pause and turning auto off cancel each phase without restarting or losing playback', async () => {
+  for (const action of ['pause', 'off'] as const) for (const phase of ['speech', 'prep', 'recording'] as const) {
+    const host = mountDrill({ preferences: autoPreferences });
+    host.render();
+    if (phase !== 'speech') { finishSpeech(host); host.render(); }
+    if (phase === 'recording') { host.elapse(5100); await new Promise(resolve => setImmediate(resolve)); host.render(); }
+    if (action === 'pause') host.render().pause(); else host.render().setAuto(false);
+    if (phase === 'speech') host.utterances[0].onend();
+    if (phase === 'recording') host.recorders[0].finish();
+    let drill = host.render();
+    assert.equal(drill.speaking || drill.recording || drill.requesting, false);
+    assert.equal(drill.countdown.phase, 'idle');
+    assert.equal(host.timeouts.size + host.intervals.size, 0);
+    assert.equal(drill.recorded, phase === 'recording' ? 'blob:test' : '');
+    assert.equal(drill.preferences.auto, action === 'pause');
+    if (action === 'off') assert.equal(JSON.parse(host.saved.at(-1)!).auto, false);
+    host.setJapanese(); host.render(); host.elapse(60_000); drill = host.render();
+    assert.equal(drill.speaking || drill.recording, false);
+    assert.equal(host.utterances.length, phase === 'speech' ? 1 : 2);
+    if (phase === 'recording') {
+      host.render().pause(); host.render().setAuto(false);
+      assert.equal(host.render().recorded, 'blob:test');
+      assert.equal(host.counts().revoked, 0);
+    }
+    host.unmount();
+  }
+});
+
+test('pause, auto off and done cancel pending microphone permission and release late streams', async () => {
+  for (const action of ['pause', 'off', 'done']) {
+    let resolve!: (value: unknown) => void;
+    const host = mountDrill({ preferences: autoPreferences, microphone: () => new Promise(value => { resolve = value; }) });
+    host.render(); finishSpeech(host); host.render(); host.render().skip();
+    assert.equal(host.render().requesting, true);
+    if (action === 'pause') host.render().pause();
+    else if (action === 'off') host.render().setAuto(false);
+    else host.render().skip();
+    resolve(host.stream); await new Promise(resolve => setImmediate(resolve));
+    assert.equal(host.render().requesting, false);
+    assert.equal(host.recorders.length, 0);
+    assert.ok(host.counts().stoppedTracks > 0);
+    host.unmount();
+  }
+});
+
+test('enabling auto starts while idle, waits for voices, persists and can explicitly restart after pause', () => {
+  for (const japanese of [true, false]) {
+    const host = mountDrill({ japanese });
+    host.render().setAuto(true); host.render();
+    assert.equal(JSON.parse(host.saved.at(-1)!).auto, true);
+    assert.equal(host.utterances.length, japanese ? 1 : 0);
+    if (!japanese) { host.setJapanese(); host.render(); }
+    assert.equal(host.render().speaking, true);
+    host.render().pause(); host.setJapanese(); host.render();
+    assert.equal(host.utterances.length, 1);
+    host.render().setAuto(false); host.render().setAuto(true);
+    assert.equal(host.utterances.length, 2);
+    host.unmount();
+  }
+});
+
+test('manual Play and lifecycle cancellation leave no automatic recording or same-card restart', async () => {
+  for (const action of ['play', 'stop', 'configure', 'hidden', 'inactive', 'unmount', 'speechError']) {
+    const host = mountDrill({ preferences: autoPreferences });
+    host.render();
+    if (action === 'play') host.render().play();
+    else if (action === 'stop') host.render().stop();
+    else if (action === 'configure') host.render().configure({ ...autoPreferences, rate: 1.2 });
+    else if (action === 'hidden') host.hidden();
+    else if (action === 'inactive') host.disable();
+    else if (action === 'unmount') host.unmount();
+    else host.utterances[0].onerror();
+    host.utterances[0].onend();
+    if (action === 'play') { host.utterances[1].onend(); host.utterances[2].onend(); }
+    host.render(); host.elapse(5100); await new Promise(resolve => setImmediate(resolve)); host.render();
+    assert.equal(host.recorders.length, 0);
+    if (action !== 'play') assert.equal(host.render().countdown.phase, 'idle');
+    host.setJapanese(); host.render();
+    assert.equal(host.utterances.length, action === 'play' ? 3 : 1);
+    if (action !== 'unmount') host.unmount();
+  }
+});
+
+test('auto microphone failures cancel the pipeline and do not retry on voice changes', async () => {
+  for (const unsupported of [false, true]) {
+    const host = mountDrill({ preferences: autoPreferences, unsupported, microphone: async () => { throw new DOMException('denied', 'NotAllowedError'); } });
+    host.render(); finishSpeech(host); host.render(); host.render().skip(); await new Promise(resolve => setImmediate(resolve));
+    assert.ok(host.render().error);
+    host.setJapanese(); host.render();
+    assert.equal(host.utterances.length, 2);
+    assert.equal(host.render().recording, false);
+    host.unmount();
+  }
+});
+
 test('FocusMode retains expansion across cards, gates blind hiding and only stops on actual exit', async () => {
   const focusSlots: any[] = [], cardSlots: any[] = [];
   let slots = focusSlots, cursor = 0, stops = 0, exits = 0, flush = true;
-  let drillArguments: unknown[] = [];
+  const cardEffects: (() => void)[] = [];
+  let pauses = 0;
+  let drillArguments: unknown[] = [], language: 'zh-CN' | 'en' = 'zh-CN';
   const react = {
     useState(initial: any) {
       const index = cursor++, current = slots;
@@ -252,11 +463,11 @@ test('FocusMode retains expansion across cards, gates blind hiding and only stop
       return [current[index], (value: any) => { current[index] = typeof value === 'function' ? value(current[index]) : value; }];
     },
     useRef(initial: any) { const index = cursor++; return slots[index] ??= { current: initial }; },
-    useEffect() {},
+    useEffect(callback: () => void) { if (slots === cardSlots) cardEffects.push(callback); },
   };
   const jsx = (type: any, props: any, key: any) => ({ type, props, key });
   const stubDrill = { preferences: { ...helpers.defaultDrillPreferences, blind: true }, countdown: helpers.resetCountdown(),
-    stop: () => { stops++; }, revealed: false };
+    recorded: '', error: '', played: false, now: 1000, stop: () => { stops++; }, pause: () => { pauses++; }, setAuto: (auto: boolean) => { stubDrill.preferences.auto = auto; }, speaking: false, recording: false, revealed: false };
   const source = readFileSync(new URL('../features/practice/ui/FocusMode.tsx', import.meta.url), 'utf8');
   const compiled = transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS, jsx: JsxEmit.ReactJSX } }).outputText;
   const exports: any = {};
@@ -264,7 +475,7 @@ test('FocusMode retains expansion across cards, gates blind hiding and only stop
   runInNewContext(compiled, { exports, require: (name: string) => {
     if (name === 'react') return react;
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx };
-    if (name.endsWith('/LanguageProvider')) return { useLanguage: () => ({ t: (text: string) => text }) };
+    if (name.endsWith('/LanguageProvider')) return { useLanguage: () => ({ t: (text: string) => translate(language, text) }) };
     if (name === './ItemFields') return { useFieldEditor: () => ({ flush: async () => flush, get: () => undefined }) };
     if (name === '../domain') return { ratings: [], displayCode: () => 'Q0001', roundSummary: () => ({ rated: [], remaining: [], counts: {}, weak: [] }) };
     if (name === '../drill') return helpers;
@@ -279,13 +490,128 @@ test('FocusMode retains expansion across cards, gates blind hiding and only stop
     return tree?.props ? [tree, ...elements(tree.props.children)] : [];
   }
   const findCard = (tree: any) => elements(tree).find(element => typeof element.type === 'function' && element.type.name === 'FocusCard');
-  function renderCard(card: any, overrides = {}) { slots = cardSlots; cursor = 0; return card.type({ ...card.props, ...overrides }); }
+  function renderCard(card: any, overrides = {}) { slots = cardSlots; cursor = 0; const result = card.type({ ...card.props, ...overrides }); cardEffects.splice(0).forEach(effect => effect()); return result; }
   let tree = renderFocus(), card = findCard(tree);
   assert.equal(card.props.expanded, false);
-  assert.equal(elements(renderCard(card)).find(element => element.type === 'h2').props.hidden, false);
+  const trayOf = (tree: any) => elements(tree).find(element => element.props.className?.includes('rounded-xl border border-border bg-muted/40'));
+  const collapsed = renderCard(card), collapsedTray = trayOf(collapsed);
+  assert.equal(elements(collapsed).find(element => element.type === 'h2').props.hidden, false);
+  assert.match(collapsedTray.props.className, /px-3 py-1.5/u);
+  assert.equal(elements(collapsedTray).filter(element => element.type === 'Button').length, 1);
+  assert.equal(elements(collapsedTray).some(element => element.props.label === '快反设置'), false);
+  assert.equal(elements(collapsedTray).some(element => element.props.role === 'status'), false);
   card.props.onExpanded(true);
   tree = renderFocus(); card = findCard(tree);
   assert.equal(elements(renderCard(card)).find(element => element.type === 'h2').props.hidden, true);
+  for (const locale of ['zh-CN', 'en'] as const) {
+    language = locale;
+    for (const [phase, label, deadline, numeral, red] of [
+      ['prep', '准备', 6000, 5, true], ['speak', '作答', 31000, 30, false],
+      ['speak', '作答', 5000, 4, true], ['done', '完成', 0, 0, false],
+    ] as const) {
+      stubDrill.countdown = { phase, preset: '5+30', deadline };
+      const rendered = renderCard(card), header = rendered.props.children[0], nodes = elements(header);
+      const tray = trayOf(rendered), trayNodes = elements(tray);
+      assert.match(tray.props.className, /p-3 space-y-2.5/u);
+      assert.equal(trayNodes.some(element => element.props.className?.includes('border-t')), false);
+      const status = trayNodes.find(element => element.props.role === 'status' && element.props.children === translate(locale, label));
+      assert.equal(status.props.className, 'sr-only');
+      assert.equal(elements(rendered).filter(element => element.props.children === translate(locale, label) && element.props.className !== 'sr-only').length, 1);
+      assert.equal(elements(rendered).filter(element => element.props.className?.includes('font-bold')).length, 1);
+      assert.equal(trayNodes.some(element => /font-(bold|semibold)/u.test(element.props.className ?? '')), false);
+      const trayHeader = tray.props.children[0], headerNodes = elements(trayHeader);
+      assert.ok(headerNodes.some(element => element.props['aria-label'] === translate(locale, '自动快反')));
+      assert.match(headerNodes.find(element => element.props.label === translate(locale, '快反设置')).props.triggerClassName, /h-8 w-8 !p-0 bg-background font-normal/u);
+      const actionBar = trayNodes.find(element => element.props.className === 'flex flex-nowrap items-center justify-between gap-1');
+      assert.ok(actionBar);
+      const [actions, utilities] = actionBar.props.children;
+      assert.match(actions.props.className, /flex-nowrap/u);
+      assert.match(utilities.props.className, /shrink-0/u);
+      const buttons = elements(actions).filter(element => element.type === 'Button');
+      assert.equal(buttons.length, 3);
+      for (const button of buttons) {
+        assert.equal(button.props.variant, 'outline');
+        assert.match(button.props.className, /h-8 bg-background shrink-0/u);
+        assert.match(button.props.className, /!px-1 text-xs font-normal whitespace-nowrap/u);
+      }
+      const caption = nodes.find(element => element.props.children === translate(locale, label));
+      assert.equal(caption.props.className, 'text-xs font-normal text-muted-foreground');
+      const bold = nodes.filter(element => element.props.className?.includes('font-bold'));
+      assert.equal(bold.length, 1);
+      assert.equal(bold[0].props.children, numeral);
+      assert.match(bold[0].props.className, /text-xl font-bold tabular-nums/u);
+      assert.equal(bold[0].props.className.includes('text-red-600'), red);
+      const counter = nodes.find(element => element.props.children?.includes?.(caption));
+      assert.match(counter.props.className, /shrink-0.*whitespace-nowrap/u);
+      assert.match(header.props.className, /flex-nowrap/u);
+      assert.match(nodes.find(element => element.props.title === 'Q0001').props.className, /min-w-0 truncate/u);
+    }
+  }
+  language = 'zh-CN'; stubDrill.countdown = helpers.resetCountdown();
+  assert.equal(elements(renderCard(card).props.children[0]).some(element => element.props.className?.includes('font-bold')), false);
+  const autoSwitch = () => elements(renderCard(card)).find(element => element.props['aria-label'] === '自动快反');
+  assert.equal(autoSwitch().props.checked, false);
+  autoSwitch().props.onClick();
+  assert.equal(autoSwitch().props.checked, true);
+  card.props.onExpanded(false);
+  card = findCard(renderFocus()); renderCard(card);
+  card = findCard(renderFocus());
+  assert.equal(card.props.expanded, true);
+  for (const [speaking, recording, phase, visible] of [
+    [false, false, 'idle', false], [true, false, 'idle', true],
+    [false, true, 'idle', true], [false, false, 'prep', true],
+    [false, false, 'speak', true], [false, false, 'done', false],
+  ] as const) {
+    stubDrill.speaking = speaking; stubDrill.recording = recording;
+    stubDrill.countdown = { phase, preset: '5+30', deadline: 6000 };
+    const nodes = elements(renderCard(card));
+    const pause = nodes.find(element => element.props['aria-label'] === '暂停');
+    assert.equal(!!pause, visible);
+    if (pause) {
+      assert.equal(pause.props.variant, 'ghost');
+      assert.equal(pause.props.size, 'icon');
+      assert.equal(pause.props.title, '暂停');
+      assert.equal(pause.props.children.type, 'Pause');
+      assert.equal(pause.props.children.props.size, 15);
+      assert.match(pause.props.className, /h-8 w-8 !p-0 text-muted-foreground/u);
+      pause.props.onClick();
+    }
+    const reset = nodes.find(element => element.props['aria-label'] === '重置');
+    assert.equal(!!reset, phase !== 'idle');
+    if (reset) {
+      assert.equal(reset.props.variant, 'ghost');
+      assert.equal(reset.props.size, 'icon');
+      assert.equal(reset.props.title, '重置');
+      assert.equal(reset.props.children.type, 'RotateCcw');
+      assert.equal(reset.props.onClick, stubDrill.stop);
+    }
+    for (const label of ['暂停', '重置']) {
+      const button = elements(renderCard(card, { busy: true })).find(element => element.props['aria-label'] === label);
+      if (button) assert.equal(button.props.disabled, true);
+    }
+  }
+  assert.equal(pauses, 4);
+  stubDrill.recorded = 'blob:playback'; stubDrill.error = 'Microphone unavailable';
+  stubDrill.preferences.oneShot = true; stubDrill.played = true;
+  const noticeNodes = elements(trayOf(renderCard(card)));
+  assert.ok(noticeNodes.some(element => element.props.role === 'status' && element.props.children === '未找到 ja-JP 语音，请安装日语语音包后重试。'));
+  assert.ok(noticeNodes.some(element => element.props.children === '本题已朗读一次。'));
+  assert.equal(noticeNodes.find(element => element.props.role === 'alert').props.children, stubDrill.error);
+  const playback = noticeNodes.find(element => element.type === 'audio');
+  assert.equal(playback.props.className, 'h-8 w-full');
+  assert.equal(playback.props.controls, true);
+  assert.equal(playback.props.src, 'blob:playback');
+  assert.equal(playback.props['aria-label'], '回放录音');
+  stubDrill.recorded = ''; stubDrill.error = ''; stubDrill.played = false;
+
+  assert.equal(elements(renderCard(card, { busy: true })).find(element => element.props['aria-label'] === '自动快反').props.disabled, true);
+  const collapse = elements(renderCard(card)).find(element => element.props['aria-expanded'] === true && element.props.children?.includes?.('▾'));
+  collapse.props.onClick();
+  assert.equal(stubDrill.preferences.auto, false);
+  assert.equal(findCard(renderFocus()).props.expanded, false);
+  assert.equal(stops, 1); stops = 0;
+  card.props.onExpanded(true);
+  stubDrill.speaking = false; stubDrill.recording = false; stubDrill.countdown = helpers.resetCountdown();
   const next = elements(tree).find(element => element.props.children === '跳过');
   next.props.onClick();
   tree = renderFocus(); const nextCard = findCard(tree);

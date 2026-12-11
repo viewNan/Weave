@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { advanceCountdown, chunkJapanese, defaultDrillPreferences, estimateTtsDuration, parseDrillPreferences, resetCountdown, serializeDrillPreferences, skipCountdown, startCountdown, type Countdown, type DrillPreferences } from '../drill';
+import { advanceCountdown, chunkJapanese, defaultDrillPreferences, estimateTtsDuration, parseDrillPreferences, pickJapaneseVoice, resetCountdown, serializeDrillPreferences, skipCountdown, startCountdown, type Countdown, type DrillPreferences } from '../drill';
 
 function readDrillPreferences(): DrillPreferences {
   try {
@@ -17,20 +17,24 @@ export function useDrill(prompt: string, disabled: boolean, inactive: boolean) {
   const [speaking, setSpeaking] = useState(false), [played, setPlayed] = useState(false);
   const [recording, setRecording] = useState(false), [requesting, setRequesting] = useState(false), [recorded, setRecorded] = useState('');
   const [error, setError] = useState(''), [countdown, setCountdown] = useState(resetCountdown), [now, setNow] = useState(0);
-  const resources = useRef({ generation: 0, fallback: undefined as ReturnType<typeof setTimeout> | undefined, timer: undefined as ReturnType<typeof setInterval> | undefined,
+  const resources = useRef({ generation: 0, micGeneration: 0, recorderGeneration: 0, requesting: false, fallback: undefined as ReturnType<typeof setTimeout> | undefined, timer: undefined as ReturnType<typeof setInterval> | undefined,
     recorder: null as MediaRecorder | null, stream: null as MediaStream | null, url: '', audio: null as AudioContext | null });
   const clock = useRef<Countdown>(resetCountdown());
-  const voice = voices.find(entry => /^ja[-_]JP$/iu.test(entry.lang));
+  const voice = pickJapaneseVoice(voices);
+  const autoPipeline = useRef(false), autoStarted = useRef(false);
+  const latest = useRef({ preferences, record, stopRecording });
+  latest.current = { preferences, record, stopRecording };
   function updateClock(value: Countdown) { clock.current = value; setCountdown(value); setNow(Date.now()); }
   function stopRecording() {
     const resource = resources.current;
+    resource.micGeneration++; resource.requesting = false; setRequesting(false);
     if (resource.recorder?.state === 'recording') resource.recorder.stop();
     resource.stream?.getTracks().forEach(track => track.stop()); resource.stream = null;
     setRecording(false);
   }
   function stopMedia(preserveRecorded = false) {
     const resource = resources.current;
-    resource.generation++; clearTimeout(resource.fallback);
+    resource.generation++; resource.recorderGeneration++; clearTimeout(resource.fallback);
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     stopRecording(); setSpeaking(false); setRequesting(false);
     if (!preserveRecorded) {
@@ -39,60 +43,102 @@ export function useDrill(prompt: string, disabled: boolean, inactive: boolean) {
     }
   }
   function stopActivity(preserveRecorded = false) {
+    autoPipeline.current = false;
     stopMedia(preserveRecorded); clearInterval(resources.current.timer); updateClock(resetCountdown());
     const resource = resources.current;
     if (resource.audio) void resource.audio.close().catch(() => {});
     resource.audio = null;
   }
-  function stop() { stopActivity(); }
+  function stop() { autoStarted.current = true; stopActivity(); }
+  function pause() {
+    autoPipeline.current = false; autoStarted.current = true;
+    const resource = resources.current;
+    resource.generation++; clearTimeout(resource.fallback);
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    setSpeaking(false); clearInterval(resource.timer); updateClock(resetCountdown());
+    stopRecording();
+  }
+  function savePreferences(next: DrillPreferences) {
+    latest.current.preferences = next; setPreferences(next);
+    try { localStorage.setItem('practice-drill', serializeDrillPreferences(next)); } catch { /* Keep the in-memory choice. */ }
+  }
+  function startAutoRun() { autoStarted.current = true; playSpeech(true); }
+  function setAuto(next: boolean) {
+    savePreferences({ ...latest.current.preferences, auto: next });
+    if (!next) pause();
+    else if (!disabled && !inactive && !speaking && !recording && !requesting && clock.current.phase === 'idle') {
+      autoStarted.current = false;
+      if (voice) startAutoRun();
+    }
+  }
+  function transition(next: Countdown) {
+    if (clock.current.phase !== next.phase) {
+      beep(next.phase);
+      if (autoPipeline.current && next.phase === 'speak' && resources.current.recorder?.state !== 'recording' && !resources.current.requesting) void latest.current.record();
+      if (autoPipeline.current && next.phase === 'done') { autoPipeline.current = false; latest.current.stopRecording(); }
+    }
+    updateClock(next);
+  }
   function unlockAudio() {
     try {
       resources.current.audio ??= new AudioContext();
       void resources.current.audio.resume().catch(() => {});
     } catch { /* Countdown and live status work without audio support. */ }
   }
-  function beep() {
+  function beep(phase: Countdown['phase']) {
     const context = resources.current.audio;
-    if (!context || context.state !== 'running') return;
-    const oscillator = context.createOscillator(), gain = context.createGain();
-    oscillator.frequency.value = 660; gain.gain.setValueAtTime(0.035, context.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.12);
-    oscillator.connect(gain); gain.connect(context.destination); oscillator.start(); oscillator.stop(context.currentTime + 0.13);
-    oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+    if (!context || context.state !== 'running' || (phase !== 'speak' && phase !== 'done')) return;
+    const duration = phase === 'speak' ? 0.12 : 0.10;
+    for (const offset of phase === 'speak' ? [0] : [0, 0.16]) {
+      const start = context.currentTime + offset;
+      const oscillator = context.createOscillator(), gain = context.createGain();
+      oscillator.frequency.value = phase === 'speak' ? 880 : 520; gain.gain.setValueAtTime(0.035, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+      oscillator.connect(gain); gain.connect(context.destination);
+      oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+      oscillator.start(start); oscillator.stop(start + duration);
+    }
   }
   useEffect(() => {
     const loadVoices = () => setVoices(window.speechSynthesis.getVoices());
     if ('speechSynthesis' in window) { loadVoices(); window.speechSynthesis.addEventListener('voiceschanged', loadVoices); }
-    const hidden = () => { if (document.hidden) stopActivity(true); };
+    const hidden = () => { if (document.hidden) { autoStarted.current = true; stopActivity(true); } };
     document.addEventListener('visibilitychange', hidden);
     return () => {
       document.removeEventListener('visibilitychange', hidden);
       if ('speechSynthesis' in window) window.speechSynthesis.removeEventListener('voiceschanged', loadVoices);
-      stop();
+      stopActivity();
     };
   }, []);
   useEffect(() => { if (inactive) stop(); }, [inactive]);
   useEffect(() => {
+    if (preferences.auto && !disabled && !inactive && !autoStarted.current && voice) startAutoRun();
+  }, [preferences.auto, voice, disabled, inactive]);
+  useEffect(() => {
     if (countdown.phase !== 'prep' && countdown.phase !== 'speak') return;
     const timer = setInterval(() => {
-      const time = Date.now(), previous = clock.current, next = advanceCountdown(previous, time);
-      if (previous.phase !== next.phase) beep();
-      clock.current = next; setCountdown(next); setNow(time);
+      transition(advanceCountdown(clock.current, Date.now()));
     }, 100);
     resources.current.timer = timer;
     return () => clearInterval(timer);
   }, [countdown.phase]);
   function configure(next: DrillPreferences) {
-    stop(); setPreferences(next); setRevealed(false);
-    try { localStorage.setItem('practice-drill', serializeDrillPreferences(next)); } catch { /* Keep the in-memory choice. */ }
+    stop(); savePreferences(next); setRevealed(false);
   }
-  function play() {
+  function play() { autoPipeline.current = false; playSpeech(false); }
+  function playSpeech(automatic: boolean) {
     if (disabled || !voice || (preferences.blind && preferences.oneShot && played)) return;
-    stop(); unlockAudio(); setError(''); setSpeaking(true);
+    autoStarted.current = true; stopActivity(true); autoPipeline.current = automatic; unlockAudio(); setError(''); setSpeaking(true);
     const generation = resources.current.generation, chunks = chunkJapanese(prompt);
     function next(index: number) {
       if (generation !== resources.current.generation) return;
-      if (index >= chunks.length) { setSpeaking(false); updateClock(startCountdown(preferences.preset)); return; }
+      if (index >= chunks.length) {
+        setSpeaking(false);
+        const preset = latest.current.preferences.preset;
+        updateClock(startCountdown(preset));
+        if (preset === 'off' && autoPipeline.current) void latest.current.record();
+        return;
+      }
       const utterance = new SpeechSynthesisUtterance(chunks[index]);
       utterance.voice = voice!; utterance.lang = 'ja-JP'; utterance.rate = preferences.rate;
       let finished = false;
@@ -114,32 +160,32 @@ export function useDrill(prompt: string, disabled: boolean, inactive: boolean) {
   async function record() {
     if (disabled) return;
     stopMedia(); setError('');
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { setError('此浏览器不支持麦克风录音。'); return; }
-    const generation = resources.current.generation;
-    setRequesting(true);
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { autoPipeline.current = false; setError('此浏览器不支持麦克风录音。'); return; }
+    const generation = resources.current.micGeneration, recorderGeneration = resources.current.recorderGeneration;
+    resources.current.requesting = true; setRequesting(true);
     let stream: MediaStream | undefined;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (generation !== resources.current.generation) { stream.getTracks().forEach(track => track.stop()); return; }
+      if (generation !== resources.current.micGeneration) { stream.getTracks().forEach(track => track.stop()); return; }
       resources.current.stream = stream;
       const recorder = new MediaRecorder(stream), chunks: BlobPart[] = [];
       resources.current.recorder = recorder;
       recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
       recorder.onstop = () => {
         stream!.getTracks().forEach(track => track.stop());
-        if (generation !== resources.current.generation) return;
+        if (recorderGeneration !== resources.current.recorderGeneration) return;
         setRecording(false);
         if (chunks.length) { const url = URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType })); resources.current.url = url; setRecorded(url); }
       };
-      recorder.onerror = () => { if (generation === resources.current.generation) { stop(); setError('录音失败，请重试。'); } };
+      recorder.onerror = () => { if (recorderGeneration === resources.current.recorderGeneration) { stop(); setError('录音失败，请重试。'); } };
       recorder.start(); setRecording(true);
     } catch (failure) {
       stream?.getTracks().forEach(track => track.stop());
-      if (generation === resources.current.generation) setError(failure instanceof DOMException && (failure.name === 'NotAllowedError' || failure.name === 'SecurityError') ? '麦克风权限被拒绝，请在浏览器设置中允许。' : '无法打开麦克风，请检查设备。');
-    } finally { if (generation === resources.current.generation) setRequesting(false); }
+      if (generation === resources.current.micGeneration) { autoPipeline.current = false; setError(failure instanceof DOMException && (failure.name === 'NotAllowedError' || failure.name === 'SecurityError') ? '麦克风权限被拒绝，请在浏览器设置中允许。' : '无法打开麦克风，请检查设备。'); }
+    } finally { if (generation === resources.current.micGeneration) { resources.current.requesting = false; setRequesting(false); } }
   }
-  return { preferences, configure, revealed, setRevealed, voice, speaking, played, play, stop,
+  return { preferences, configure, setAuto, pause, revealed, setRevealed, voice, speaking, played, play, stop,
     recording, requesting, recorded, record, stopRecording, error, countdown, now,
     start: () => { if (!disabled && !speaking) { unlockAudio(); updateClock(startCountdown(preferences.preset)); } },
-    skip: () => { const next = skipCountdown(clock.current); if (next.phase !== clock.current.phase) beep(); updateClock(next); } };
+    skip: () => transition(skipCountdown(clock.current)) };
 }

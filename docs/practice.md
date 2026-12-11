@@ -3,14 +3,16 @@
 ## Quick-Response Drill / 快反模式
 
 In focus practice, expand **快反 ▸** inside the card. The bar starts collapsed
-when FocusMode opens. Expansion lives in FocusMode and persists across card
-changes for continuous practice. Ratings remain the main actions. The compact
-desktop bar stays on one line at 375px: Japanese Play/Stop,
-Record/Stop, manual countdown/skip, and the existing settings dropdown. Recording
-playback uses the browser's audio controls below the bar. Nothing is uploaded.
+when FocusMode opens unless **自动 / Auto** is enabled. Expansion lives in FocusMode and persists across card
+changes for continuous practice. Ratings remain the main actions. A single rounded, bordered muted tray groups the controls. Its header pairs
+快反 with Auto and settings; the action row keeps Japanese Play/Stop, Record/Stop,
+manual countdown/skip, and accessible Pause/Reset icons on one line at 375px.
+Phase announcements are screen-reader-only inside the tray, avoiding a duplicate
+visible phase label. Recording playback uses compact browser audio controls at
+the bottom of the tray. Nothing is uploaded.
 
 Settings are local to this browser under `practice-drill`:
-`{"blind":false,"oneShot":false,"rate":1,"preset":"5+30"}`. Corrupt or partial
+`{"auto":false,"blind":false,"oneShot":false,"rate":1,"preset":"5+30"}`. Corrupt or partial
 values safely default. Preferences load lazily on the first card render so blind
 listening cannot briefly reveal the prompt on card changes. Blind listening only
 hides the prompt while the drill bar is expanded, behind a native button
@@ -20,14 +22,38 @@ only when blind listening is enabled. Rates: 1.0 / 1.2 / 1.35. Countdown: off,
 The UI and drill copy use Chinese/English; the unused Japanese translation map
 was removed. Japanese speech remains available independently of UI language.
 
+Enable **自动 / Auto** beside 快反 to expand the panel and start one pipeline per
+card visit: Japanese speech → preparation countdown → speaking (automatically
+start recording) → done (automatically stop recording and keep the playback).
+Manual skip triggers the same recording transitions. With countdown off,
+recording starts immediately after speech finishes; use **暂停 / Pause** to stop.
+Auto waits for an installed Japanese voice if voices are still loading.
+
+**暂停 / Pause** stops speech, resets the countdown, and stops recording while
+keeping the finalized clip or existing playback. Turning Auto off immediately
+does the same, including cancelling a pending microphone request. Pausing,
+stopping, finishing, changing settings, hiding the tab, or leaving the card
+cancels that run; it never restarts automatically on the same visit. Toggle Auto
+off and on while idle to start again. Collapsing the panel also turns Auto off.
+Auto is persisted for subsequent cards; recording clips stay in memory only.
+Manual Play cancels the automatic pipeline and retains the manual controls.
+
 The countdown starts after speech finishes or via the manual button (useful for
 visually reading GD material). It replaces the existing upper-right elapsed timer,
 uses absolute `Date.now()` deadlines, and offers skip and reset. Its numeral is
-the drill's sole bold element and turns red in the final five seconds. Phase
-changes announce accessible status and play a short, soft local beep when Web
-Audio is available. There is no ambient audio or paid API.
+the drill's sole bold element and turns red in the final five seconds. A translated
+phase label (准备 / 作答 / 完成) sits beside it in muted, normal-weight text; the
+header stays on one line at 375px with metadata truncated as needed. Phase changes
+announce accessible status. Both timer transitions and manual skip play a soft
+880Hz single beep (0.12s) for preparation → speaking, and a lower 520Hz double
+beep (0.10s pulses, starts 0.16s apart) for speaking → done. Each pulse disconnects
+its audio nodes when it ends. Unavailable or suspended Web Audio leaves the
+countdown working silently. There is no ambient audio or paid API.
 
-Only an installed `ja-JP` voice is used. Windows without a Japanese voice pack and
+Only an installed `ja-JP` voice is used (case-insensitive, accepting `ja_JP` too).
+Names matching premium / enhanced / natural / neural / Siri / Google rank first,
+then default voices, then local voices; ties keep browser order. Other locales
+are never selected. Windows without a Japanese voice pack and
 some Firefox installations may have none: Play is disabled with an inline notice;
 recording and manual countdown still work. The voice list refreshes on
 `voiceschanged`. Japanese punctuation (`。？！`, also `?!`) and newlines split
@@ -42,7 +68,9 @@ retry after a user gesture if the OS suspends audio.
 Microphone use needs permission and a supported secure-context MediaRecorder.
 The browser chooses its codec; playback blobs use `recorder.mimeType`. All tracks
 stop immediately on recording stop/cancel, and recording URLs are revoked on
-replacement or cleanup. Leaving a card, actually exiting the focus dialog,
+replacement or cleanup. Replaying the prompt stops active speech, recording and
+countdown while preserving an already-recorded playback clip. Explicit Stop/reset
+and starting a new recording revoke and clear the clip. Leaving a card, actually exiting the focus dialog,
 editing or rating flash clears speech, countdown, watchdogs and recording. Busy
 state (including Star and note saves) only disables drill controls and preserves
 media and countdown state. Hiding the tab stops speech, countdown and active
@@ -76,14 +104,19 @@ scripts), weak-item calibration and the exact import template. Both use
    `preview=false`. Unchanged questions can be reused. Any edit/overwrite of an
    existing question or archive still requires user confirmation. Existing atomic
    import, revision, conflict and archive protections apply unchanged.
-4. Refresh overview for the category ID, then `practice_add_plan` for
-   `overview.study_day` (Tokyo 04:00 boundary), with the drill group ID.
+4. Refresh overview for the category ID. In `overview.plans`, check for an existing
+   non-archived plan on `overview.study_day` (Tokyo 04:00 boundary) that already
+   covers the drill category (`group_ids` includes the drill group ID) or has title
+   `"快反"`. Reuse that plan; only call `practice_add_plan` with the drill group ID
+   if none exists, avoiding duplicate plans for the same day.
 5. Report additions, reused questions, category and today's plan afterwards.
 
 The MCP server advertises `capabilities.prompts = { listChanged: false }`.
 `prompts/list` exposes `quick_drill_generate` and `quick_drill_coach`.
 `prompts/get` accepts `{ "name": "quick_drill_generate" }` or the coach name
 (no arguments); each returns a user message with the appropriate tool workflow.
+Both the drill guide and `quick_drill_generate` explicitly require the same
+today-plan reuse check before creating a plan.
 Unknown names and invalid parameters return JSON-RPC `-32602`. The coach waits
 for a real answer before recording feedback. No new database migrations or npm
 dependencies are required for this feature.

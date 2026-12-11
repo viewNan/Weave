@@ -2,6 +2,8 @@ export type Language = 'en' | 'zh-CN';
 
 export const messages: Readonly<Record<string, string>> = {
   "快反": "Drill",
+  "自动": "Auto",
+  "自动快反": "Auto drill",
   "快反设置": "Drill settings",
   "盲听": "Blind listening",
   "只听一遍": "Listen once",

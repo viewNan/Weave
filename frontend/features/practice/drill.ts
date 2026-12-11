@@ -1,18 +1,23 @@
 export const countdownPresets = ['off', '5+30', '5+60'] as const;
 export const speedPresets = [1, 1.2, 1.35] as const;
-export type DrillPreferences = { blind: boolean; oneShot: boolean; rate: typeof speedPresets[number]; preset: typeof countdownPresets[number] };
-export const defaultDrillPreferences: DrillPreferences = { blind: false, oneShot: false, rate: 1, preset: '5+30' };
+export type DrillPreferences = { auto: boolean; blind: boolean; oneShot: boolean; rate: typeof speedPresets[number]; preset: typeof countdownPresets[number] };
+export const defaultDrillPreferences: DrillPreferences = { auto: false, blind: false, oneShot: false, rate: 1, preset: '5+30' };
 
 export function parseDrillPreferences(source: string | null): DrillPreferences {
   try {
     const value = JSON.parse(source ?? '{}');
-    return { blind: value?.blind === true, oneShot: value?.oneShot === true,
+    return { auto: value?.auto === true, blind: value?.blind === true, oneShot: value?.oneShot === true,
       rate: speedPresets.includes(value?.rate) ? value.rate : 1,
       preset: countdownPresets.includes(value?.preset) ? value.preset : defaultDrillPreferences.preset };
   } catch { return { ...defaultDrillPreferences }; }
 }
 export function serializeDrillPreferences(value: DrillPreferences): string {
   return JSON.stringify(parseDrillPreferences(JSON.stringify(value)));
+}
+
+export function pickJapaneseVoice<T extends Pick<SpeechSynthesisVoice, 'lang' | 'name' | 'default' | 'localService'>>(voices: readonly T[]): T | undefined {
+  const score = (voice: T) => Number(/premium|enhanced|natural|neural|siri|google/iu.test(voice.name)) * 4 + Number(voice.default) * 2 + Number(voice.localService);
+  return voices.filter(voice => /^ja[-_]JP$/iu.test(voice.lang)).sort((a, b) => score(b) - score(a))[0];
 }
 
 /** Keep sentences intact; split long ones at the comma nearest 90 characters. */
