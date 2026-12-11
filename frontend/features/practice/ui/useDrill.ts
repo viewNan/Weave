@@ -16,8 +16,10 @@ export function useDrill(prompt: string, disabled: boolean, inactive: boolean) {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [speaking, setSpeaking] = useState(false), [played, setPlayed] = useState(false);
   const [recording, setRecording] = useState(false), [requesting, setRequesting] = useState(false), [recorded, setRecorded] = useState('');
+  const [recordingSeconds, setRecordingSeconds] = useState(0), [recordedDuration, setRecordedDuration] = useState(0);
   const [error, setError] = useState(''), [countdown, setCountdown] = useState(resetCountdown), [now, setNow] = useState(0);
   const resources = useRef({ generation: 0, micGeneration: 0, recorderGeneration: 0, requesting: false, fallback: undefined as ReturnType<typeof setTimeout> | undefined, timer: undefined as ReturnType<typeof setInterval> | undefined,
+    recordStartedAt: 0, recordingTimer: undefined as ReturnType<typeof setInterval> | undefined,
     recorder: null as MediaRecorder | null, stream: null as MediaStream | null, url: '', audio: null as AudioContext | null });
   const clock = useRef<Countdown>(resetCountdown());
   const voice = pickJapaneseVoice(voices);
@@ -30,7 +32,7 @@ export function useDrill(prompt: string, disabled: boolean, inactive: boolean) {
     resource.micGeneration++; resource.requesting = false; setRequesting(false);
     if (resource.recorder?.state === 'recording') resource.recorder.stop();
     resource.stream?.getTracks().forEach(track => track.stop()); resource.stream = null;
-    setRecording(false);
+    clearInterval(resource.recordingTimer); setRecordingSeconds(0); setRecording(false);
   }
   function stopMedia(preserveRecorded = false) {
     const resource = resources.current;
@@ -39,7 +41,7 @@ export function useDrill(prompt: string, disabled: boolean, inactive: boolean) {
     stopRecording(); setSpeaking(false); setRequesting(false);
     if (!preserveRecorded) {
       if (resource.url) URL.revokeObjectURL(resource.url);
-      resource.url = ''; setRecorded('');
+      resource.url = ''; setRecorded(''); setRecordedDuration(0);
     }
   }
   function stopActivity(preserveRecorded = false) {
@@ -174,18 +176,22 @@ export function useDrill(prompt: string, disabled: boolean, inactive: boolean) {
       recorder.onstop = () => {
         stream!.getTracks().forEach(track => track.stop());
         if (recorderGeneration !== resources.current.recorderGeneration) return;
-        setRecording(false);
-        if (chunks.length) { const url = URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType })); resources.current.url = url; setRecorded(url); }
+        clearInterval(resources.current.recordingTimer); setRecordingSeconds(0); setRecording(false);
+        if (chunks.length) { const url = URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType })); resources.current.url = url; setRecorded(url); setRecordedDuration(Math.max(1, Math.round((Date.now() - recordStartedAt) / 1000))); }
       };
       recorder.onerror = () => { if (recorderGeneration === resources.current.recorderGeneration) { stop(); setError('录音失败，请重试。'); } };
-      recorder.start(); setRecording(true);
+      recorder.start();
+      const recordStartedAt = Date.now();
+      resources.current.recordStartedAt = recordStartedAt;
+      setRecordingSeconds(0); setRecording(true);
+      resources.current.recordingTimer = setInterval(() => setRecordingSeconds(Math.max(0, Math.floor((Date.now() - resources.current.recordStartedAt) / 1000))), 250);
     } catch (failure) {
       stream?.getTracks().forEach(track => track.stop());
       if (generation === resources.current.micGeneration) { autoPipeline.current = false; setError(failure instanceof DOMException && (failure.name === 'NotAllowedError' || failure.name === 'SecurityError') ? '麦克风权限被拒绝，请在浏览器设置中允许。' : '无法打开麦克风，请检查设备。'); }
     } finally { if (generation === resources.current.micGeneration) { resources.current.requesting = false; setRequesting(false); } }
   }
   return { preferences, configure, setAuto, pause, revealed, setRevealed, voice, speaking, played, play, stop,
-    recording, requesting, recorded, record, stopRecording, error, countdown, now,
+    recording, recordingSeconds, requesting, recorded, recordedDuration, record, stopRecording, error, countdown, now,
     start: () => { if (!disabled && !speaking) { unlockAudio(); updateClock(startCountdown(preferences.preset)); } },
     skip: () => transition(skipCountdown(clock.current)) };
 }

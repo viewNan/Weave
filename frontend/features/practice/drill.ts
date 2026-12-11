@@ -66,3 +66,13 @@ export function finalSecondsWarning(state: Countdown, now = Date.now()): boolean
   const remaining = remainingMs(state, now);
   return remaining > 0 && remaining <= 5000;
 }
+
+export function formatDuration(seconds: number): string {
+  const total = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+export function roundTimingStats(elapsedSeconds: number, ratedCount: number) {
+  const totalSeconds = Number.isFinite(elapsedSeconds) ? Math.max(0, Math.round(elapsedSeconds)) : 0;
+  return { totalSeconds, averageSeconds: Number.isFinite(ratedCount) && ratedCount > 0 ? Math.round(totalSeconds / ratedCount) : null };
+}

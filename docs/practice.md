@@ -377,3 +377,16 @@ A02
 - **本轮结算**只有一个主按钮，下方是「继续剩余」和「安排复习」菜单（复习模块，或只排卡顿/不会）。
 
 接口：`action: 'interview'` 的 `mode` 为 `create | update | archive | restore`；`action: 'plan'` 的 `mode` 为 `create | update | move | done | undone | archive`。创建使用客户端 ID，可安全重试。日期为 `YYYY-MM-DD` 学习日。
+
+### 快反计时与反馈
+
+录音按钮显示红点和实时用时；录音完成后使用紧凑播放器回放、暂停和拖动进度，
+浏览器未提供有效音频时长时使用实际录音时长。本轮结算显示冻结的本轮用时，
+有评级时同时显示平均每题用时；继续保留本轮起点，再练一轮重新计时。
+
+MCP `practice_list_questions` 支持精确的 `question_type` 筛选（忽略大小写与两侧空白），
+例如 `question_type="快反"` 可与 `status="weak"` 组合。
+教练将实际观察到的反馈写入 `practice_record.note`，固定四行：
+`要点：<是否抓住核心>`、`卡壳：<原话或卡顿处>`、
+`替换：<更自然的商务日语短句>`、`下次：<1条可执行的改进点>`。
+不得编造用户回答或经历；编辑或归档题目仍须确认。

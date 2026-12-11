@@ -12,12 +12,12 @@ import { displayCode, practiceQueue, ratingLabels, ratings, reorderQueue, roundS
 import ItemFields, { EditableField, FieldError, TypeInput, useFieldEditor, type FieldEditor, type SaveItem } from './ItemFields';
 import StrategyDrawer from './StrategyDrawer';
 import { ratingColors, ratingIcons, StarButton } from './PracticeViews';
-import { countdownPresets, finalSecondsWarning, remainingMs, speedPresets } from '../drill';
+import { countdownPresets, finalSecondsWarning, formatDuration, roundTimingStats, remainingMs, speedPresets } from '../drill';
 import { useDrill } from './useDrill';
 
 /** One card visit. The attempt id is kept so retries and re-ratings correct the same record. */
 type Visit = { id: string; day: string; rating?: Rating; order?: number; note: string };
-type Session = { round: number; queue: string[]; index: number; visits: Record<string, Visit> };
+type Session = { startedAt: number; round: number; queue: string[]; index: number; visits: Record<string, Visit> };
 
 export default function FocusMode({ initialQueue, items, groups, day, custom = false, shuffle, busy, error, onShuffle, onSave, onStar, onEditSave, strategy, onStrategy, onExit, onSchedule }: {
   initialQueue: string[]; items: PracticeItem[]; groups: PracticeGroup[]; day: string; custom?: boolean; shuffle: boolean; busy: boolean; error: string;
@@ -31,7 +31,8 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
   const drillStop = useRef<(() => void) | null>(null);
   const exit = async () => { if (await fieldEditor.flush()) { drillStop.current?.(); onExit(); } };
   const dialog = useRef<HTMLDialogElement>(null), advance = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [session, setSession] = useState<Session>({ round: 0, queue: initialQueue, index: 0, visits: {} });
+  const [session, setSession] = useState<Session>(() => ({ startedAt: Date.now(), round: 0, queue: initialQueue, index: 0, visits: {} }));
+  const [finishedAt, setFinishedAt] = useState<number | null>(null);
   const [finished, setFinished] = useState(false);
   const [flash, setFlash] = useState<Rating | null>(null), [timing, setTiming] = useState(false);
   useEffect(() => { const element = dialog.current; element?.showModal(); return () => { clearTimeout(advance.current); element?.close(); }; }, []);
@@ -40,13 +41,14 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
   const queue = session.queue.filter(id => byId.has(id));
   const item = byId.get(queue[session.index] ?? '');
   const showingSummary = finished || !item;
+  if (showingSummary && finishedAt === null) setFinishedAt(Date.now());
   useEffect(() => { dialog.current?.scrollTo({ top: 0 }); }, [item?.id, showingSummary]);
   const visitFor = (id: string): Visit => {
     const visit = session.visits[id];
     return visit && visit.day === day ? visit : { id: crypto.randomUUID(), day, note: visit?.note ?? '' };
   };
   const keep = (id: string, visit: Visit) => setSession(current => ({ ...current, visits: { ...current.visits, [id]: visit } }));
-  const go = (index: number) => { setFinished(false); setFlash(null); setSession(current => ({ ...current, queue, index })); };
+  const go = (index: number) => { setFinishedAt(null); setFinished(false); setFlash(null); setSession(current => ({ ...current, queue, index })); };
   async function finish() {
     if (busy || editing || flash) return;
     if (await fieldEditor.flush()) setFinished(true);
@@ -68,13 +70,14 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
   }
   function restart(ids: string[]) {
     const bank = items.filter(value => ids.includes(value.id));
-    setFinished(false); setFlash(null); setSession(current => ({ round: current.round + 1, queue: custom ? ids.filter(id => byId.has(id)) : practiceQueue(bank, shuffle), index: 0, visits: {} }));
+    setFinishedAt(null); setFinished(false); setFlash(null); setSession(current => ({ startedAt: Date.now(), round: current.round + 1, queue: custom ? ids.filter(id => byId.has(id)) : practiceQueue(bank, shuffle), index: 0, visits: {} }));
   }
   function toggleShuffle() {
     onShuffle(!shuffle);
     setSession(current => ({ ...current, queue: reorderQueue(queue, current.index, items, !shuffle) }));
   }
   const { rated, remaining, counts, weak } = roundSummary(queue, session.visits);
+  const { totalSeconds, averageSeconds } = roundTimingStats(((finishedAt ?? Date.now()) - session.startedAt) / 1000, rated.length);
   const groupName = groups.find(group => group.id === item?.group_id)?.name;
 
   return <dialog ref={dialog} aria-label={t('专注练习')} onCancel={event => { if (event.target === event.currentTarget) { event.preventDefault(); if (strategy) onStrategy(false); else exit(); } }}
@@ -92,6 +95,7 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
       {showingSummary ? <Card className="space-y-5 p-5 text-center sm:p-8">
         <Check className="mx-auto text-emerald-700" size={30}/>
         <div className="flex justify-center gap-6">{ratings.map(value => <div key={value} className={ratingColors[value]}><p className="text-2xl font-semibold tabular-nums">{counts[value]}</p><p className="text-xs">{t(ratingLabels[value])}</p></div>)}</div>
+        <p className="text-xs text-muted-foreground">{averageSeconds === null ? t('本轮用时 {0}', formatDuration(totalSeconds)) : t('本轮用时 {0}、平均每题 {1}', formatDuration(totalSeconds), formatDuration(averageSeconds))}</p>
         {remaining.length > 0 && <p className="text-xs text-muted-foreground">{t('跳过或尚未练习 {0} 题', remaining.length)}</p>}
         {rated.length ? <ul className="max-h-[40dvh] divide-y overflow-y-auto text-left">
           {rated.map(id => { const question = byId.get(id)!, rating = session.visits[id].rating!, Icon = ratingIcons[rating];
@@ -175,7 +179,7 @@ function FocusCard({ item, drillStop, expanded, onExpanded, flash, busy, editing
         <div className="flex flex-nowrap items-center justify-between gap-1">
           <div className="flex flex-nowrap items-center gap-1">
             <Button variant="outline" className="h-8 bg-background shrink-0 !gap-1 !px-1 text-xs font-normal whitespace-nowrap" title={t('日语朗读')} disabled={disabled || (!drill.speaking && (!drill.voice || (drill.preferences.blind && drill.preferences.oneShot && drill.played)))} onClick={() => drill.speaking ? drill.stop() : drill.play()}>{drill.speaking ? <Square size={14}/> : <Play size={14}/>}<span>{t(drill.speaking ? '停止播放' : '朗读')}</span></Button>
-            <Button variant="outline" className="h-8 bg-background shrink-0 !gap-1 !px-1 text-xs font-normal whitespace-nowrap" disabled={disabled || drill.requesting} onClick={() => drill.recording ? drill.stopRecording() : void drill.record()}>{drill.recording ? <Square size={14}/> : <Mic size={14}/>}<span>{t(drill.recording ? '停止录音' : '录音')}</span></Button>
+            <Button variant="outline" className="h-8 bg-background shrink-0 !gap-1 !px-1 text-xs font-normal whitespace-nowrap" disabled={disabled || drill.requesting} onClick={() => drill.recording ? drill.stopRecording() : void drill.record()}>{drill.recording ? <Square size={14}/> : <Mic size={14}/>}<span className={drill.recording ? 'sr-only sm:not-sr-only' : undefined}>{t(drill.recording ? '停止录音' : '录音')}</span>{drill.recording && <span className="flex items-center gap-1 text-xs tabular-nums text-red-600"><span className="h-2 w-2 rounded-full bg-red-600 animate-pulse"/>{formatDuration(drill.recordingSeconds)}</span>}</Button>
             <Button variant="outline" className="h-8 bg-background shrink-0 !px-1 text-xs font-normal whitespace-nowrap" disabled={disabled || drill.speaking || drill.preferences.preset === 'off'} onClick={activeCountdown && drill.countdown.phase !== 'done' ? drill.skip : drill.start}>{t(activeCountdown && drill.countdown.phase !== 'done' ? '下一阶段' : '倒计时')}</Button>
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -187,7 +191,7 @@ function FocusCard({ item, drillStop, expanded, onExpanded, flash, busy, editing
         {!drill.voice && <p role="status" className="text-xs text-muted-foreground">{t('未找到 ja-JP 语音，请安装日语语音包后重试。')}</p>}
         {drill.preferences.blind && drill.preferences.oneShot && drill.played && <p className="text-xs text-muted-foreground">{t('本题已朗读一次。')}</p>}
         {drill.error && <p role="alert" className="text-xs text-red-600">{t(drill.error)}</p>}
-        {drill.recorded && <audio className="h-8 w-full" controls src={drill.recorded} aria-label={t('回放录音')}/>}
+        {drill.recorded && <DrillAudioPlayer key={drill.recorded} src={drill.recorded} fallbackDuration={drill.recordedDuration}/>}
       </>}
     </div>
     <div hidden={editing} className="space-y-3">
@@ -217,4 +221,22 @@ function Elapsed() {
     return () => clearInterval(timer);
   }, []);
   return <span className="tabular-nums">{String(Math.floor(seconds / 60)).padStart(2, '0')}:{String(seconds % 60).padStart(2, '0')}</span>;
+}
+
+function DrillAudioPlayer({ src, fallbackDuration }: { src: string; fallbackDuration: number }) {
+  const { t } = useLanguage();
+  const audio = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false), [currentTime, setCurrentTime] = useState(0), [audioDuration, setAudioDuration] = useState(0);
+  useEffect(() => { setPlaying(false); setCurrentTime(0); setAudioDuration(0); }, [src]);
+  const total = Number.isFinite(audioDuration) && audioDuration > 0 ? audioDuration : Math.max(1, fallbackDuration);
+  return <div className="flex items-center gap-2 rounded-lg border border-border bg-background px-2 py-1">
+    <audio ref={audio} hidden src={src} onTimeUpdate={event => setCurrentTime(event.currentTarget.currentTime)}
+      onLoadedMetadata={event => setAudioDuration(event.currentTarget.duration)} onDurationChange={event => setAudioDuration(event.currentTarget.duration)}
+      onEnded={() => { setPlaying(false); setCurrentTime(0); }} onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)}/>
+    <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label={t(playing ? '暂停回放' : '回放录音')}
+      onClick={() => { if (playing) audio.current?.pause(); else void audio.current?.play().catch(() => setPlaying(false)); }}>{playing ? <Pause size={14}/> : <Play size={14}/>}</Button>
+    <input type="range" min={0} max={total} step={0.1} value={Math.min(currentTime, total)} onChange={event => { const next = Number(event.target.value); if (audio.current) audio.current.currentTime = next; setCurrentTime(next); }}
+      className="h-1.5 min-w-0 flex-1 accent-foreground cursor-pointer" aria-label={t('回放进度')}/>
+    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatDuration(currentTime)} / {formatDuration(total)}</span>
+  </div>;
 }

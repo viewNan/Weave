@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { advanceCountdown, chunkJapanese, defaultDrillPreferences, estimateTtsDuration, finalSecondsWarning, parseDrillPreferences, pickJapaneseVoice, remainingMs, resetCountdown, serializeDrillPreferences, skipCountdown, startCountdown } from '../features/practice/drill.ts';
+import { advanceCountdown, chunkJapanese, defaultDrillPreferences, estimateTtsDuration, finalSecondsWarning, formatDuration, roundTimingStats, parseDrillPreferences, pickJapaneseVoice, remainingMs, resetCountdown, serializeDrillPreferences, skipCountdown, startCountdown } from '../features/practice/drill.ts';
 import { messages, translate } from '../shared/i18n/messages.ts';
 
 test('Japanese chunks retain punctuation, split newlines and bound long utterances', () => {
@@ -123,4 +123,18 @@ test('Japanese voice selection ranks quality, default and local voices with stab
   const voices = Object.freeze([basic, natural, tied]);
   assert.equal(pickJapaneseVoice(voices), natural);
   assert.deepEqual(voices, [basic, natural, tied]);
+});
+
+test('duration formatting clamps invalid values and formats minutes and whole seconds', () => {
+  for (const value of [-3, NaN, Infinity, -Infinity, 0]) assert.equal(formatDuration(value), '0:00');
+  assert.equal(formatDuration(5), '0:05');
+  assert.equal(formatDuration(72.9), '1:12');
+  assert.equal(formatDuration(3600), '60:00');
+});
+
+test('round timing returns safe rounded totals and averages only for rated questions', () => {
+  assert.deepEqual(roundTimingStats(72.4, 3), { totalSeconds: 72, averageSeconds: 24 });
+  assert.deepEqual(roundTimingStats(5.6, 2), { totalSeconds: 6, averageSeconds: 3 });
+  for (const value of [-10, NaN, Infinity]) assert.deepEqual(roundTimingStats(value, 2), { totalSeconds: 0, averageSeconds: 0 });
+  for (const count of [0, -1, NaN, Infinity]) assert.deepEqual(roundTimingStats(72, count), { totalSeconds: 72, averageSeconds: null });
 });

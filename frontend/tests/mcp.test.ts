@@ -60,6 +60,14 @@ test('MCP drill guide, prompts and append-only hands-off workflow', async () => 
   assert.match(guide.gd.outline, /議論の核心・局面：/u);
   assert.match(guide.gd.script, /30–45s/u);
   assert.match(guide.calibration, /weak.*shaky\/unknown/u);
+  assert.match(guide.calibration, /question_type="快反".*status="weak"/u);
+  const coach = (await rpc('prompts/get', { name: 'quick_drill_coach' })).result.messages[0].content.text;
+  const note = '要点：<是否抓住核心>\n卡壳：<原话或卡顿处>\n替换：<更自然的商务日语短句>\n下次：<1条可执行的改进点>';
+  for (const text of [guide.coaching_note_format, coach]) assert.ok(text.includes(note));
+  assert.match(coach, /Never invent experience or answers/u);
+  assert.match(coach, /Editing or archiving questions needs confirmation/u);
+  const listSchema = (await rpc('tools/list')).result.tools.find((entry: any) => entry.name === 'practice_list_questions').inputSchema;
+  assert.equal(listSchema.properties.question_type.type, 'string');
   assert.deepEqual(parseImport(guide.import_template).errors, []);
   assert.equal(parseImport(guide.import_template).groups[0].items[0].question_type, '快反');
   assert.match(guide.workflow.join('\n'), /practice_import[^\n]*preview=true[^\n]*0 errors AND updated=0/u);
@@ -102,6 +110,21 @@ test('MCP drill guide, prompts and append-only hands-off workflow', async () => 
   assert.equal(changed.updated, 1);
   assert.equal(changed.imported, false);
   const final = await tool('practice_overview');
+  const drills = await tool('practice_list_questions', { question_type: '快反' });
+  assert.equal(drills.total, 1);
+  assert.equal((await tool('practice_list_questions', { question_type: '  快反  ' })).total, 1);
+  assert.equal((await tool('practice_list_questions', { question_type: '快' })).total, 0);
+  assert.equal((await tool('practice_list_questions', { question_type: '  ' })).total, 2);
+  assert.equal((await tool('practice_list_questions', { question_type: '快反', status: 'weak' })).total, 0);
+  await tool('practice_record', { question: drills.questions[0].id, rating: 'shaky', note: '要点：未抓住核心' });
+  assert.equal((await tool('practice_list_questions', { question_type: ' 快反 ', status: 'weak' })).total, 1);
+  await tool('practice_import', { set_id: primary.id, text: '# 通常\nQ: Case test\nTYPE: BuSiNeSs', preview: false });
+  assert.equal((await tool('practice_list_questions', { question_type: ' business ' })).total, 1);
+  assert.equal((await tool('practice_list_questions', { question_type: 'BUSINESS' })).total, 1);
+  assert.equal((await tool('practice_list_questions', { question_type: 'business', status: 'weak' })).total, 0);
+  // Stored labels are trimmed as well as the filter argument.
+  db.raw.prepare("UPDATE practice_items SET question_type = '  BuSiNeSs  ' WHERE prompt = 'Case test'").run();
+  assert.equal((await tool('practice_list_questions', { question_type: 'business' })).total, 1);
   assert.equal(final.sets.length, 2);
   assert.equal(final.plans[0].day, refreshed.study_day);
   assert.deepEqual(final.plans[0].group_ids, [group.id]);

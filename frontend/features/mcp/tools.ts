@@ -81,7 +81,8 @@ export const tools: Tool[] = [
             outline: '議論の核心・局面：費用と準備期間の比較・条件確認\n要約：B案は安い一方で準備が長い\n確認：実施日は固定でしょうか\n推進：必要な準備期間を比較しませんか',
             script: '費用だけで決めるのは難しいと考えております。B案は20万円安い案でございます。一方、準備には4週間かかります。来月の実施日は固定という理解でよろしいでしょうか。まず、準備に使える日数を確認しませんか。その上で、実施可能な案を比較したいと考えております。A案にも予算の余裕はございます。日程と費用を分けて整理することを提案いたします。' },
         },
-        calibration: 'Inspect practice_overview and practice_list_questions(status="weak") (shaky/unknown); practice_get_question provides full prompts, outlines and history. Reuse weak topics and vocabulary, starting with fewer modifiers and one turn; increase complexity only after observed fluent answers.',
+        calibration: 'Inspect practice_overview and practice_list_questions(status="weak") (shaky/unknown), combining question_type="快反" with status="weak" to list drill questions; practice_get_question provides full prompts, outlines and history. Reuse weak topics and vocabulary, starting with fewer modifiers and one turn; increase complexity only after observed fluent answers.',
+        coaching_note_format: 'practice_record.note: 要点：<是否抓住核心>\n卡壳：<原话或卡顿处>\n替换：<更自然的商务日语短句>\n下次：<1条可执行的改进点>',
         import_template: '# 快反\nQ: <日本語の質問・資料と仲間の発言>\nTYPE: 快反\nA:\n質問の核心：<核心>\n<能動的な語彙・語尾の手掛かり>\nS:\n<一文一義・結論先行の丁寧な短文>',
         gd_outline_first_line: 'For GD replace the first A: line with 議論の核心・局面：...',
         workflow: [
@@ -119,6 +120,7 @@ export const tools: Tool[] = [
     name: 'practice_list_questions', title: '列出题目', annotations: read,
     description: 'List questions with their code, category, rating and progress. Filter by set, group, status or a search text. Long prompts are shortened; use practice_get_question for the full text.',
     inputSchema: schema({
+      question_type: str('Exact question type label, e.g. 快反 (case-insensitive, trimmed).'),
       set_id: str('Only this set.'), group_id: str('Only this category.'), search: str('Text to look for in code, prompt, type, outline or script.'),
       status: { type: 'string', enum: ['all', 'starred', 'unfinished', 'weak'], description: 'weak = last rating shaky or unknown.' },
       include_archived: { type: 'boolean', description: 'Also list archived questions and questions in archived categories.' }, limit: { type: 'integer', minimum: 1, maximum: 300 }, offset: { type: 'integer', minimum: 0 },
@@ -126,11 +128,13 @@ export const tools: Tool[] = [
     async run(service, args) {
       const all = await bank(service);
       const setGroups = typeof args.set_id === 'string' ? new Set(all.groups.filter(group => group.set_id === args.set_id).map(group => group.id)) : null;
+      const questionType = typeof args.question_type === 'string' ? args.question_type.trim().toLowerCase() : '';
       const query = typeof args.search === 'string' ? args.search.trim().toLowerCase() : '';
       const matches = all.items.filter(item => (args.include_archived === true || !hidden(item, all))
         && (!setGroups || setGroups.has(item.group_id)) && (typeof args.group_id !== 'string' || item.group_id === args.group_id)
         && (args.status !== 'starred' || !!item.starred) && (args.status !== 'unfinished' || fluentProgress(item).status !== 'passed')
         && (args.status !== 'weak' || item.current_rating === 'shaky' || item.current_rating === 'unknown')
+        && (!questionType || item.question_type.trim().toLowerCase() === questionType)
         && (!query || `${item.code}\n${questionCode(item)}\n${item.prompt}\n${item.question_type}\n${item.outline}\n${item.script}`.toLowerCase().includes(query)));
       const offset = Number(args.offset) || 0, limit = Math.min(300, Number(args.limit) || 100);
       return { total: matches.length, offset, questions: matches.slice(offset, offset + limit).map(item => summary(item, all)) };

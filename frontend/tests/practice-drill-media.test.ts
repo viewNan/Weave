@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import { JsxEmit, ModuleKind, transpileModule } from 'typescript';
+import * as domain from '../features/practice/domain.ts';
 import * as helpers from '../features/practice/drill.ts';
 import { translate } from '../shared/i18n/messages.ts';
 import type { useDrill } from '../features/practice/ui/useDrill';
@@ -181,6 +182,7 @@ test('replaying prompts preserves completed audio while reset and new recording 
     else if (clear === 'inactive') host.disable();
     else host.unmount();
     assert.equal(host.render().recorded, '');
+    assert.equal(host.render().recordedDuration, 0);
     assert.equal(host.counts().revoked, 1);
     if (clear !== 'unmount') host.unmount();
   }
@@ -454,7 +456,8 @@ test('FocusMode retains expansion across cards, gates blind hiding and only stop
   const focusSlots: any[] = [], cardSlots: any[] = [];
   let slots = focusSlots, cursor = 0, stops = 0, exits = 0, flush = true;
   const cardEffects: (() => void)[] = [];
-  let pauses = 0;
+  let pauses = 0, time = 1000;
+  const playerSlots: any[] = [];
   let drillArguments: unknown[] = [], language: 'zh-CN' | 'en' = 'zh-CN';
   const react = {
     useState(initial: any) {
@@ -467,23 +470,23 @@ test('FocusMode retains expansion across cards, gates blind hiding and only stop
   };
   const jsx = (type: any, props: any, key: any) => ({ type, props, key });
   const stubDrill = { preferences: { ...helpers.defaultDrillPreferences, blind: true }, countdown: helpers.resetCountdown(),
-    recorded: '', error: '', played: false, now: 1000, stop: () => { stops++; }, pause: () => { pauses++; }, setAuto: (auto: boolean) => { stubDrill.preferences.auto = auto; }, speaking: false, recording: false, revealed: false };
+    recordingSeconds: 5, recordedDuration: 72, recorded: '', error: '', played: false, now: 1000, stop: () => { stops++; }, pause: () => { pauses++; }, setAuto: (auto: boolean) => { stubDrill.preferences.auto = auto; }, speaking: false, recording: false, revealed: false };
   const source = readFileSync(new URL('../features/practice/ui/FocusMode.tsx', import.meta.url), 'utf8');
   const compiled = transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS, jsx: JsxEmit.ReactJSX } }).outputText;
   const exports: any = {};
   const generic = new Proxy({}, { get: (_target, name) => String(name) });
-  runInNewContext(compiled, { exports, require: (name: string) => {
+  runInNewContext(compiled, { exports, Date: { now: () => time }, crypto: { randomUUID: () => 'attempt' }, setTimeout: (callback: () => void) => { callback(); return 1; }, require: (name: string) => {
     if (name === 'react') return react;
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx };
-    if (name.endsWith('/LanguageProvider')) return { useLanguage: () => ({ t: (text: string) => translate(language, text) }) };
+    if (name.endsWith('/LanguageProvider')) return { useLanguage: () => ({ t: (text: string, ...args: (string | number)[]) => translate(language, text, ...args) }) };
     if (name === './ItemFields') return { useFieldEditor: () => ({ flush: async () => flush, get: () => undefined }) };
-    if (name === '../domain') return { ratings: [], displayCode: () => 'Q0001', roundSummary: () => ({ rated: [], remaining: [], counts: {}, weak: [] }) };
+    if (name === '../domain') return { ...domain, displayCode: () => 'Q0001' };
     if (name === '../drill') return helpers;
     if (name === './useDrill') return { useDrill: (...args: unknown[]) => { drillArguments = args; return stubDrill; } };
     return generic;
   } });
   const props = { initialQueue: ['one', 'two'], items: [{ id: 'one', prompt: 'First' }, { id: 'two', prompt: 'Second' }],
-    groups: [], day: '2026-12-11', busy: false, strategy: true, onStrategy: (open: boolean) => { props.strategy = open; }, onExit: () => { exits++; } };
+    groups: [], custom: true, onSave: async () => true, day: '2026-12-11', busy: false, strategy: true, onStrategy: (open: boolean) => { props.strategy = open; }, onExit: () => { exits++; } };
   function renderFocus() { slots = focusSlots; cursor = 0; return exports.default(props); }
   function elements(tree: any): any[] {
     if (Array.isArray(tree)) return tree.flatMap(elements);
@@ -591,17 +594,72 @@ test('FocusMode retains expansion across cards, gates blind hiding and only stop
     }
   }
   assert.equal(pauses, 4);
+  stubDrill.recording = true;
+  const liveNodes = elements(renderCard(card));
+  assert.ok(liveNodes.some(element => element.props.className === 'h-2 w-2 rounded-full bg-red-600 animate-pulse'));
+  assert.ok(liveNodes.some(element => element.props.className?.includes('tabular-nums text-red-600') && element.props.children.includes('0:05')));
+  stubDrill.recording = false;
   stubDrill.recorded = 'blob:playback'; stubDrill.error = 'Microphone unavailable';
   stubDrill.preferences.oneShot = true; stubDrill.played = true;
   const noticeNodes = elements(trayOf(renderCard(card)));
   assert.ok(noticeNodes.some(element => element.props.role === 'status' && element.props.children === '未找到 ja-JP 语音，请安装日语语音包后重试。'));
   assert.ok(noticeNodes.some(element => element.props.children === '本题已朗读一次。'));
   assert.equal(noticeNodes.find(element => element.props.role === 'alert').props.children, stubDrill.error);
-  const playback = noticeNodes.find(element => element.type === 'audio');
-  assert.equal(playback.props.className, 'h-8 w-full');
-  assert.equal(playback.props.controls, true);
+  const playback = noticeNodes.find(element => element.type?.name === 'DrillAudioPlayer');
   assert.equal(playback.props.src, 'blob:playback');
-  assert.equal(playback.props['aria-label'], '回放录音');
+  assert.equal(playback.props.fallbackDuration, 72);
+  const playerEffects: (() => void)[] = [];
+  const originalEffect = react.useEffect;
+  react.useEffect = callback => { playerEffects.push(callback); };
+  function renderPlayer(src = 'blob:playback') { slots = playerSlots; cursor = 0; return playback.type({ ...playback.props, src }); }
+  let player = renderPlayer();
+  playerEffects.splice(0).forEach(effect => effect());
+  react.useEffect = originalEffect;
+  const playerNodes = () => elements(player);
+  const audio = () => playerNodes().find(element => element.type === 'audio');
+  const slider = () => playerNodes().find(element => element.type === 'input');
+  const playButton = () => playerNodes().find(element => element.type === 'Button');
+  let plays = 0, playerPauses = 0;
+  const media = { currentTime: 0, play: () => { plays++; return Promise.resolve(); }, pause: () => { playerPauses++; } };
+  audio().props.ref.current = media;
+  assert.equal(audio().props.hidden, true);
+  assert.equal(audio().props.controls, undefined);
+  assert.equal(slider().props.max, 72);
+  audio().props.onLoadedMetadata({ currentTarget: { duration: Infinity } });
+  player = renderPlayer();
+  assert.equal(slider().props.max, 72);
+  assert.deepEqual(Array.from(playerNodes().find(element => element.type === 'span').props.children), ['0:00', ' / ', '1:12']);
+  assert.equal(playButton().props.variant, 'ghost');
+  assert.equal(playButton().props.size, 'icon');
+  assert.equal(playButton().props.className, 'h-7 w-7 shrink-0');
+  assert.equal(slider().props['aria-label'], '回放进度');
+  assert.equal(slider().props.step, 0.1);
+  assert.equal(player.props.className, 'flex items-center gap-2 rounded-lg border border-border bg-background px-2 py-1');
+  playButton().props.onClick();
+  assert.equal(plays, 1);
+  audio().props.onPlay(); player = renderPlayer();
+  assert.equal(playButton().props['aria-label'], '暂停回放');
+  playButton().props.onClick();
+  assert.equal(playerPauses, 1);
+  audio().props.onPause(); player = renderPlayer();
+  assert.equal(playButton().props['aria-label'], '回放录音');
+  audio().props.onDurationChange({ currentTarget: { duration: 80 } });
+  audio().props.onTimeUpdate({ currentTarget: { currentTime: 90 } }); player = renderPlayer();
+  assert.equal(slider().props.max, 80);
+  assert.equal(slider().props.value, 80);
+  slider().props.onChange({ target: { value: '12.5' } }); player = renderPlayer();
+  assert.equal(media.currentTime, 12.5);
+  assert.equal(slider().props.value, 12.5);
+  audio().props.onEnded(); player = renderPlayer();
+  assert.equal(slider().props.value, 0);
+  audio().props.onPlay(); audio().props.onTimeUpdate({ currentTarget: { currentTime: 4 } });
+  react.useEffect = callback => { playerEffects.push(callback); };
+  renderPlayer('blob:new'); playerEffects.splice(0).forEach(effect => effect());
+  react.useEffect = originalEffect;
+  player = renderPlayer('blob:new');
+  assert.equal(slider().props.max, 72);
+  assert.equal(slider().props.value, 0);
+  assert.equal(playButton().props['aria-label'], '回放录音');
   stubDrill.recorded = ''; stubDrill.error = ''; stubDrill.played = false;
 
   assert.equal(elements(renderCard(card, { busy: true })).find(element => element.props['aria-label'] === '自动快反').props.disabled, true);
@@ -640,5 +698,63 @@ test('FocusMode retains expansion across cards, gates blind hiding and only stop
   assert.equal(stops, 1);
   assert.equal(exits, 1);
   focusSlots.length = 0;
-  assert.equal(findCard(renderFocus()).props.expanded, false);
+  tree = renderFocus();
+  assert.equal(findCard(tree).props.expanded, false);
+  time += 72_000;
+  await elements(tree).find(element => element.props.children === '结束练习').props.onClick();
+  await new Promise(resolve => setImmediate(resolve));
+  tree = renderFocus(); tree = renderFocus();
+  const textNodes = () => elements(tree).map(element => element.props.children);
+  assert.ok(textNodes().includes('本轮用时 1:12'));
+  time += 60_000; tree = renderFocus();
+  assert.ok(textNodes().includes('本轮用时 1:12'));
+  elements(tree).find(element => element.props.children === '继续练习').props.onClick();
+  tree = renderFocus();
+  await elements(tree).find(element => element.props.children?.[1] === '流畅').props.onClick();
+  await new Promise(resolve => setImmediate(resolve));
+  tree = renderFocus();
+  await elements(tree).find(element => element.props.children === '结束练习').props.onClick();
+  await new Promise(resolve => setImmediate(resolve));
+  tree = renderFocus(); tree = renderFocus();
+  assert.ok(textNodes().includes('本轮用时 2:12、平均每题 2:12'));
+  elements(tree).find(element => element.props.children === '继续剩余 1 题').props.onClick();
+  tree = renderFocus();
+  await elements(tree).find(element => element.props.children?.[1] === '流畅').props.onClick();
+  await new Promise(resolve => setImmediate(resolve));
+  tree = renderFocus(); tree = renderFocus();
+  assert.ok(textNodes().includes('本轮用时 2:12、平均每题 1:06'));
+  elements(tree).find(element => element.props.children === '再练一轮').props.onClick();
+  tree = renderFocus(); time += 5000;
+  await elements(tree).find(element => element.props.children === '结束练习').props.onClick();
+  await new Promise(resolve => setImmediate(resolve));
+  tree = renderFocus(); tree = renderFocus();
+  assert.ok(textNodes().includes('本轮用时 0:05'));
+});
+
+test('recording clock ticks from the actual start, finalizes duration and cleans up', async () => {
+  const host = mountDrill();
+  assert.equal(host.render().recordingSeconds, 0);
+  assert.equal(host.render().recordedDuration, 0);
+  await host.render().record();
+  host.elapse(5500);
+  assert.equal(host.render().recordingSeconds, 5);
+  host.render().stopRecording();
+  assert.equal(host.render().recordingSeconds, 0);
+  assert.equal(host.intervals.size, 0);
+  host.recorders[0].finish();
+  assert.equal(host.render().recordedDuration, 6);
+  host.elapse(9000);
+  assert.equal(host.render().recordedDuration, 6);
+  await host.render().record();
+  assert.equal(host.render().recordedDuration, 0);
+  host.recorders[1].finish();
+  assert.equal(host.render().recordingSeconds, 0);
+  assert.equal(host.render().recordedDuration, 1);
+  assert.equal(host.intervals.size, 0);
+  await host.render().record();
+  host.unmount();
+  assert.equal(host.intervals.size, 0);
+  host.recorders[2].finish();
+  assert.equal(host.render().recordedDuration, 0);
+  assert.equal(host.render().recordingSeconds, 0);
 });
