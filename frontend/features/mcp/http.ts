@@ -27,10 +27,23 @@ How to work:
 - Start with practice_overview to learn set, category, plan, interview and template ids.
 - Practising an answer: show the prompt (practice_get_question), let the user answer, give feedback on structure (conclusion first, STAR), concreteness and natural Japanese, then save the answer and feedback with practice_record and a fair rating. Ask the user which rating fits if unsure.
 - Bulk content: use practice_import with preview first, show the user the summary, then import with preview=false.
+- For quick-response / GD drill requests, call practice_drill_guide first.
+- Never create a new set for drills: use the existing primary set (most questions in practice_overview); ask once if ambiguous, so questions appear in the user's active view.
+- Use practice_import to create/reuse the dedicated category (# 快反), then practice_add_plan for today's study_day.
+- Confirmation exception: appending AI-generated drill questions to that dedicated category may immediately follow practice_import(preview=true) with preview=false only when error-free and updated=0; report additions afterwards. Editing or archiving existing questions still requires user confirmation.
 - Nothing can be deleted. To remove something, archive it (archived=true); archiving can always be undone with archived=false. Archiving a category hides its questions too (group_archived in results) without changing each question. Attempts are hidden instead of deleted.
 - Overview lists missing_codes for templates and plans whose codes no longer lead to a visible question; mention them to the user.
 - Never invent personal experiences, research results or practice that did not happen. Confirm with the user before changing many questions, archiving, or overwriting model answers.
 - Reply to the user in the language they use.`;
+
+const prompts = [
+  { name: 'quick_drill_generate', description: 'Generate and schedule Japanese quick-response or material-reading GD drills in the existing primary set.' },
+  { name: 'quick_drill_coach', description: 'Coach a Japanese quick-response or material-reading GD answer and record observed feedback.' },
+];
+const promptMessages: Record<string, string> = {
+  quick_drill_generate: 'Call practice_drill_guide, then practice_overview. Pick the existing primary set with the most questions; ask once if ambiguous, never create a set. Calibrate from practice_list_questions(status="weak"). Generate interview or material-reading GD questions in # 快反 following the guide. Run practice_import(preview=true); if error-free and updated=0, immediately run preview=false with the identical text, then practice_add_plan for today using overview.study_day and the drill category. If any existing question would change, request confirmation first. Report added questions and the plan afterwards.',
+  quick_drill_coach: 'Call practice_drill_guide and practice_overview; use practice_list_questions(status="weak") to calibrate difficulty. Choose an existing drill with practice_get_question. For interview quick-response, let the user listen once and answer with conclusion-first, 一文一義 Japanese; for material-reading GD, show the material and use a countdown without blind TTS. Wait for the actual answer; assess catching the core, active business vocabulary, safe polite endings and GD summary/confirmation/progression. Never invent experience or answers. Save only observed practice and feedback with practice_record; ask which rating fits if unsure. Editing or archiving questions needs confirmation.',
+};
 
 async function body(request: Request): Promise<Record<string, unknown>> {
   const type = request.headers.get('content-type') ?? '';
@@ -53,10 +66,21 @@ async function rpc(message: Rpc, service: PracticeService, store: OAuthStore, cl
   switch (message.method) {
     case 'initialize': {
       const asked = String(message.params?.protocolVersion ?? '');
-      return reply({ protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0], capabilities: { tools: { listChanged: false } },
+      return reply({ protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0], capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
         serverInfo: { name: 'weave', title: 'Weave', version: '0.1.0' }, instructions });
     }
     case 'ping': return reply({});
+    case 'prompts/list':
+      if (message.params !== undefined && (!message.params || typeof message.params !== 'object' || Array.isArray(message.params))) return error(-32602, 'Invalid prompt list params');
+      return reply({ prompts });
+    case 'prompts/get': {
+      const params = message.params;
+      if (!params || typeof params !== 'object' || Array.isArray(params) || typeof params.name !== 'string'
+        || !prompts.some(prompt => prompt.name === params.name))
+        return error(-32602, 'Unknown prompt or invalid params');
+      return reply({ description: prompts.find(prompt => prompt.name === params.name)!.description,
+        messages: [{ role: 'user', content: { type: 'text', text: promptMessages[params.name] } }] });
+    }
     case 'tools/list': return reply({ tools: tools.map(({ run: _run, ...tool }) => tool) });
     case 'tools/call': {
       const name = String(message.params?.name ?? ''), tool = tools.find(entry => entry.name === name);

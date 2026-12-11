@@ -1,5 +1,93 @@
 # Practice / 练习清单
 
+## Quick-Response Drill / 快反模式
+
+In focus practice, expand **快反 ▸** inside the card. The bar starts collapsed
+when FocusMode opens. Expansion lives in FocusMode and persists across card
+changes for continuous practice. Ratings remain the main actions. The compact
+desktop bar stays on one line at 375px: Japanese Play/Stop,
+Record/Stop, manual countdown/skip, and the existing settings dropdown. Recording
+playback uses the browser's audio controls below the bar. Nothing is uploaded.
+
+Settings are local to this browser under `practice-drill`:
+`{"blind":false,"oneShot":false,"rate":1,"preset":"5+30"}`. Corrupt or partial
+values safely default. Preferences load lazily on the first card render so blind
+listening cannot briefly reveal the prompt on card changes. Blind listening only
+hides the prompt while the drill bar is expanded, behind a native button
+(click, Enter or Space; `aria-expanded`). One-shot blocks replay for this card
+only when blind listening is enabled. Rates: 1.0 / 1.2 / 1.35. Countdown: off,
+5s preparation + 30s speaking, or 5s + 60s. Settings do not alter saved questions.
+The UI and drill copy use Chinese/English; the unused Japanese translation map
+was removed. Japanese speech remains available independently of UI language.
+
+The countdown starts after speech finishes or via the manual button (useful for
+visually reading GD material). It replaces the existing upper-right elapsed timer,
+uses absolute `Date.now()` deadlines, and offers skip and reset. Its numeral is
+the drill's sole bold element and turns red in the final five seconds. Phase
+changes announce accessible status and play a short, soft local beep when Web
+Audio is available. There is no ambient audio or paid API.
+
+Only an installed `ja-JP` voice is used. Windows without a Japanese voice pack and
+some Firefox installations may have none: Play is disabled with an inline notice;
+recording and manual countdown still work. The voice list refreshes on
+`voiceschanged`. Japanese punctuation (`。？！`, also `?!`) and newlines split
+speech. Sentences up to 90 characters stay intact; longer sentences split at
+the comma (`、`) nearest 90 characters, falling back to a hard split only when
+no comma is available. Each chunk has a character/rate watchdog so a
+missing `onend` cannot stall the countdown. Voice speeds vary, so the watchdog is
+an estimate and may truncate an unusually slow voice. On iOS Safari, speech,
+playback and microphone can compete for the audio session; use one at a time and
+retry after a user gesture if the OS suspends audio.
+
+Microphone use needs permission and a supported secure-context MediaRecorder.
+The browser chooses its codec; playback blobs use `recorder.mimeType`. All tracks
+stop immediately on recording stop/cancel, and recording URLs are revoked on
+replacement or cleanup. Leaving a card, actually exiting the focus dialog,
+editing or rating flash clears speech, countdown, watchdogs and recording. Busy
+state (including Star and note saves) only disables drill controls and preserves
+media and countdown state. Hiding the tab stops speech, countdown and active
+recording, but preserves an already-recorded playback URL until cleanup. Escape
+that only closes StrategyDrawer does not interrupt drill media. A microphone
+permission request resolved after cleanup has its returned tracks stopped too.
+The drill controls follow rating disable rules.
+Recording can run alongside the countdown in either starting order; stopping a
+recording keeps the countdown running.
+
+## MCP drill handoff / 免手动复制工作流
+
+`initialize.instructions` directs agents to call the read-only
+`practice_drill_guide` for quick-response and GD requests. The guide provides
+面接快反 (60–150-character realistic follow-ups, first outline line
+`質問の核心：...`, active vocabulary and conclusion-first 一文一義 polite scripts),
+資料読み取り型GD (material bullets + teammate question, first outline line
+`議論の核心・局面：...`, summary/confirmation/progression phrases and 30–45s
+scripts), weak-item calibration and the exact import template. Both use
+`TYPE: 快反` / JSON `question_type: "快反"`.
+
+1. Call `practice_overview`; choose the existing primary set with the most visible
+   questions (`sets[].questions`), or ask once if ambiguous/no set exists. Never
+   create a new drill set. Agents cannot infer the browser's selected set; if the
+   primary set is not selected, select it in the existing set picker.
+2. Read `practice_list_questions(status="weak")` and full details as needed;
+   calibrate using actual shaky/unknown answers, never invented experience.
+3. Generate material in the dedicated `# 快反` category and call
+   `practice_import(preview=true)`. Only when there are zero errors and
+   `updated=0` may AI-generated additions immediately use the identical text with
+   `preview=false`. Unchanged questions can be reused. Any edit/overwrite of an
+   existing question or archive still requires user confirmation. Existing atomic
+   import, revision, conflict and archive protections apply unchanged.
+4. Refresh overview for the category ID, then `practice_add_plan` for
+   `overview.study_day` (Tokyo 04:00 boundary), with the drill group ID.
+5. Report additions, reused questions, category and today's plan afterwards.
+
+The MCP server advertises `capabilities.prompts = { listChanged: false }`.
+`prompts/list` exposes `quick_drill_generate` and `quick_drill_coach`.
+`prompts/get` accepts `{ "name": "quick_drill_generate" }` or the coach name
+(no arguments); each returns a user message with the appropriate tool workflow.
+Unknown names and invalid parameters return JSON-RPC `-32602`. The coach waits
+for a real answer before recording feedback. No new database migrations or npm
+dependencies are required for this feature.
+
 The personal Console feature lives at `/console/practice`. It uses the existing
 `PUSH_SUBSCRIPTIONS_DB` Cloudflare D1 binding and the same-origin write protection
 already used by the single-user Console. It does not add accounts or sharing.

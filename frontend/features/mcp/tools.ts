@@ -58,6 +58,43 @@ function staleCodes(source: string, all: Bank) {
 
 export const tools: Tool[] = [
   {
+    name: 'practice_drill_guide', title: '快反练习指南', annotations: read,
+    description: 'Read this first for interview quick-response (面接快反) or material-reading GD (資料読み取り型GD): generation rules, weak-item calibration, exact import template and hands-off workflow.',
+    inputSchema: schema({}),
+    async run() {
+      return {
+        interview: {
+          name: '面接快反', question_type: '快反',
+          prompt: 'Write a realistic Japanese follow-up of 60–150 characters with 前置き + 修饰 + 转折, requiring the listener to catch the main point. Do not fabricate personal experiences.',
+          outline: 'First line: 質問の核心：...\nThen active business vocabulary and sentence-ending cues (調整する、優先順位をつける、〜と考えております).',
+          script: 'Strict short sentences: 一文一義, conclusion first, one point per sentence. Use safe polite endings such as 〜と考えております、〜でございます. Use only supplied personal facts; otherwise label a hypothetical example.',
+          example: { prompt: '先ほど、チーム内で意見が分かれた際には丁寧な対話を重視するとお話しされましたが、納期が迫り、全員の合意を得る時間がない場合には、何を基準に優先順位を決めますか。',
+            outline: '質問の核心：合意形成の時間がない場合の判断基準\n優先順位をつける／納期を守る／〜と考えております',
+            script: '以下は仮定の回答例でございます。納期への影響を優先すると考えております。まず、必須の成果を確認いたします。次に、責任者に判断を仰ぎます。決定の理由はチームに共有いたします。' },
+        },
+        gd: {
+          name: '資料読み取り型GD', question_type: '快反',
+          prompt: 'Concise material bullet points + a teammate utterance/question. Designed for visual reading + countdown; no blind TTS needed.',
+          outline: 'First line: 議論の核心・局面：...\nThen 要約/確認/推進 phrases: 要するに〜、〜という理解でよろしいでしょうか、次に〜を比較しませんか。',
+          script: 'A short 30–45s response: summarize the material, confirm the current point, then advance discussion. 一文一義 and safe polite endings.',
+          example: { prompt: '資料（仮想）\n- 予算：100万円\n- A案：費用80万円、準備2週間\n- B案：費用60万円、準備4週間\n仲間：来月の実施なら、費用の安いB案でよいでしょうか。',
+            outline: '議論の核心・局面：費用と準備期間の比較・条件確認\n要約：B案は安い一方で準備が長い\n確認：実施日は固定でしょうか\n推進：必要な準備期間を比較しませんか',
+            script: '費用だけで決めるのは難しいと考えております。B案は20万円安い案でございます。一方、準備には4週間かかります。来月の実施日は固定という理解でよろしいでしょうか。まず、準備に使える日数を確認しませんか。その上で、実施可能な案を比較したいと考えております。A案にも予算の余裕はございます。日程と費用を分けて整理することを提案いたします。' },
+        },
+        calibration: 'Inspect practice_overview and practice_list_questions(status="weak") (shaky/unknown); practice_get_question provides full prompts, outlines and history. Reuse weak topics and vocabulary, starting with fewer modifiers and one turn; increase complexity only after observed fluent answers.',
+        import_template: '# 快反\nQ: <日本語の質問・資料と仲間の発言>\nTYPE: 快反\nA:\n質問の核心：<核心>\n<能動的な語彙・語尾の手掛かり>\nS:\n<一文一義・結論先行の丁寧な短文>',
+        gd_outline_first_line: 'For GD replace the first A: line with 議論の核心・局面：...',
+        workflow: [
+          'practice_overview -> pick the existing primary set with the most visible questions (sets.questions); ask once if tied or no set exists. Never create a new set.',
+          'Calibrate with practice_list_questions(status="weak"). Generate questions in the existing dedicated 快反 category (or create it through import); omit ID and CODE to avoid overwriting by identifier.',
+          'practice_import(set_id, text, preview=true) -> require 0 errors AND updated=0. Only append AI-generated drill questions in the dedicated category; if updates appear, ask for confirmation. Never archive without confirmation.',
+          'practice_import(set_id, identical text, preview=false) immediately after a clean append-only preview. Existing revision/conflict and archived-item checks remain in force.',
+          'Refresh practice_overview to get the drill group id -> practice_add_plan(day=overview.study_day, title="快反", group_ids=[drill_group_id]) for today -> report category, added/unchanged counts and plan. No manual copying.',
+        ],
+      };
+    },
+  },
+  {
     name: 'practice_overview', title: '练习概览', annotations: read,
     description: 'Overview of the Weave interview-practice bank: sets, categories (groups) with ids, today\'s study day, daily goal, review plans, interviews and saved custom-practice templates. Call this first to learn ids. include_archived also lists archived categories, templates and interviews, and past interviews.',
     inputSchema: schema({ include_archived: { type: 'boolean' } }),
@@ -65,7 +102,7 @@ export const tools: Tool[] = [
       const all = await bank(service), everything = args.include_archived === true;
       return {
         study_day: all.day, daily_goal: all.dailyGoal,
-        sets: all.sets.map(set => ({ id: set.id, name: set.name })),
+        sets: all.sets.map(set => ({ id: set.id, name: set.name, questions: all.items.filter(item => !hidden(item, all) && all.groups.some(group => group.id === item.group_id && group.set_id === set.id)).length })),
         groups: all.groups.filter(group => everything || !group.archived).map(group => ({ id: group.id, set_id: group.set_id, name: group.name, archived: !!group.archived,
           questions: all.items.filter(item => item.group_id === group.id && !item.archived).length })),
         practiced_today: all.items.filter(item => item.today_count > 0).length,
@@ -231,7 +268,7 @@ export const tools: Tool[] = [
   },
   {
     name: 'practice_import', title: '批量导入题目', annotations: write,
-    description: `Import or update many questions in one set from text. preview defaults to true: first call with preview to see what would be added or changed, show the user, then call again with preview=false. Existing questions are matched by ID:/CODE: and only updated, never removed. Format (the instructions shown to users, in Chinese):\n${importInstructions}`,
+    description: `Import or update many questions in one set from text. preview defaults to true: first preview, show the user, then call with preview=false. Exception: AI-generated additions in the dedicated drill category may proceed immediately after an error-free preview with updated=0; report afterwards. Editing or archiving existing questions still requires confirmation. Existing questions are matched by ID:/CODE: and only updated, never removed. Format (the instructions shown to users, in Chinese):\n${importInstructions}`,
     inputSchema: schema({ set_id: str('Target set id.'), text: str('Text in the Weave import format.'), preview: { type: 'boolean' } }, ['set_id', 'text']),
     async run(service, args) {
       if (typeof args.text !== 'string' || !args.text.trim() || args.text.length > 1_000_000) throw new PracticeError('导入文本为空或过长。');

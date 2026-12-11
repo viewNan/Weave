@@ -4,6 +4,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test from 'node:test';
 import { handleMcpRequest } from '../features/mcp/http.ts';
 import { OAuthStore, sha256, validRedirect } from '../features/mcp/oauth.ts';
+import { parseImport } from '../features/practice/import-format.ts';
 import type { PracticeDatabase, Statement } from '../features/practice/service.ts';
 
 class SqlStatement implements Statement {
@@ -32,6 +33,72 @@ class TestDatabase implements PracticeDatabase {
 const origin = 'https://weave.example';
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) => new Request(`${origin}${path}`, {
   method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+
+test('MCP drill guide, prompts and append-only hands-off workflow', async () => {
+  const db = new TestDatabase();
+  const token = 'test-token-for-drills-'.repeat(3);
+  const env = { PUSH_SUBSCRIPTIONS_DB: db, WEAVE_MCP_TOKEN: token };
+  const rpc = async (method: string, params?: unknown) => (await (await handleMcpRequest(post('/mcp', { jsonrpc: '2.0', id: 1, method, params }, { authorization: `Bearer ${token}` }), env))!.json()) as any;
+  const tool = async (name: string, args = {}) => {
+    const { result } = await rpc('tools/call', { name, arguments: args });
+    assert.equal(result.isError, false, result.content[0].text);
+    return result.structuredContent;
+  };
+  const init = (await rpc('initialize')).result;
+  assert.deepEqual(init.capabilities.prompts, { listChanged: false });
+  for (const rule of ['practice_drill_guide', 'Never create a new set', 'primary set', 'practice_import', 'practice_add_plan', 'preview=true', 'preview=false', 'updated=0', 'user confirmation']) assert.ok(init.instructions.includes(rule), rule);
+  const registered = (await rpc('tools/list')).result.tools.find((entry: any) => entry.name === 'practice_drill_guide');
+  assert.equal(registered.annotations.readOnlyHint, true);
+  const guide = await tool('practice_drill_guide');
+  assert.equal(guide.interview.name, '面接快反');
+  assert.equal(guide.gd.name, '資料読み取り型GD');
+  for (const mode of [guide.interview, guide.gd]) assert.equal(mode.question_type, '快反');
+  assert.match(guide.interview.prompt, /60–150.*前置き.*修饰.*转折/u);
+  assert.match(guide.interview.script, /一文一義.*結論|一文一義, conclusion/u);
+  assert.ok(guide.interview.example.prompt.length >= 60 && guide.interview.example.prompt.length <= 150);
+  assert.match(guide.interview.outline, /質問の核心：/u);
+  assert.match(guide.gd.outline, /議論の核心・局面：/u);
+  assert.match(guide.gd.script, /30–45s/u);
+  assert.match(guide.calibration, /weak.*shaky\/unknown/u);
+  assert.deepEqual(parseImport(guide.import_template).errors, []);
+  assert.equal(parseImport(guide.import_template).groups[0].items[0].question_type, '快反');
+  assert.match(guide.workflow.join('\n'), /practice_import[^\n]*preview=true[^\n]*0 errors AND updated=0/u);
+  assert.deepEqual((await rpc('prompts/list')).result.prompts.map((entry: any) => entry.name), ['quick_drill_generate', 'quick_drill_coach']);
+  for (const name of ['quick_drill_generate', 'quick_drill_coach']) {
+    const prompt = (await rpc('prompts/get', { name })).result;
+    assert.equal(prompt.messages[0].role, 'user');
+    assert.match(prompt.messages[0].content.text, /practice_drill_guide/u);
+  }
+  for (const params of [undefined, null, [], {}, { name: 'unknown' }, { name: 'toString' }, { name: 42 }])
+    assert.equal((await rpc('prompts/get', params)).error.code, -32602);
+  assert.deepEqual((await rpc('prompts/list', { cursor: 'opaque', _meta: { progressToken: 'list' } })).result,
+    (await rpc('prompts/list')).result);
+  assert.deepEqual((await rpc('prompts/get', { name: 'quick_drill_generate', _meta: { progressToken: 'get' }, cursor: 'ignored', arguments: { unexpected: 'x', nested: { arbitrary: true } } })).result,
+    (await rpc('prompts/get', { name: 'quick_drill_generate' })).result);
+
+  const small = await tool('practice_save_set', { name: 'Small' });
+  const primary = await tool('practice_save_set', { name: 'Primary' });
+  await tool('practice_import', { set_id: primary.id, text: '# 通常\nQ: 既存の質問', preview: false });
+  const overview = await tool('practice_overview');
+  assert.equal(overview.sets.find((set: any) => set.id === primary.id).questions, 1);
+  assert.equal(overview.sets.find((set: any) => set.id === small.id).questions, 0);
+  const source = guide.import_template;
+  const preview = await tool('practice_import', { set_id: primary.id, text: source, preview: true });
+  assert.deepEqual([preview.errors.length, preview.added, preview.updated, preview.imported], [0, 1, 0, false]);
+  assert.equal((await tool('practice_import', { set_id: primary.id, text: source, preview: false })).imported, true);
+  const refreshed = await tool('practice_overview');
+  const group = refreshed.groups.find((entry: any) => entry.name === '快反');
+  await tool('practice_add_plan', { day: refreshed.study_day, title: '快反', group_ids: [group.id] });
+  const replay = await tool('practice_import', { set_id: primary.id, text: source, preview: true });
+  assert.deepEqual([replay.added, replay.updated, replay.unchanged], [0, 0, 1]);
+  const changed = await tool('practice_import', { set_id: primary.id, text: source.replace('<核心>', '新しい核心'), preview: true });
+  assert.equal(changed.updated, 1);
+  assert.equal(changed.imported, false);
+  const final = await tool('practice_overview');
+  assert.equal(final.sets.length, 2);
+  assert.equal(final.plans[0].day, refreshed.study_day);
+  assert.deepEqual(final.plans[0].group_ids, [group.id]);
+});
 
 async function connect(db: TestDatabase) {
   const env = { PUSH_SUBSCRIPTIONS_DB: db };
