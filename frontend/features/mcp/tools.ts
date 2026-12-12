@@ -50,6 +50,16 @@ function summary(item: PracticeItem, all: Bank) {
     type: item.question_type, deep_dive: isDeepDive(item.code), starred: !!item.starred, archived: !!item.archived,
     rating: item.current_rating, practiced: item.total_count, progress: `${progress.score}/100`, has_script: !!item.script };
 }
+/** Finds a company by its id or its name (case and spacing ignored). */
+function findCompany(ref: unknown, all: Bank) {
+  if (typeof ref !== 'string' || !ref.trim()) throw new PracticeError('请提供企业 id 或名称。');
+  const key = ref.trim().replace(/\s+/gu, ' ').toLowerCase();
+  const company = all.companies.find(entry => entry.id === ref.trim()) ?? all.companies.find(entry => entry.name.toLowerCase() === key);
+  if (!company) throw new PracticeError(`找不到企业 ${ref}。`, 404);
+  return company;
+}
+/** The row of a company list for one question, if the question is on the list. */
+function companyRow(companyId: string, itemId: string, all: Bank) { return all.companyItems.find(row => row.company_id === companyId && row.id === itemId); }
 /** Codes in a saved template or plan that no longer lead to a visible question. */
 function staleCodes(source: string, all: Bank) {
   const visible = all.items.filter(item => !hidden(item, all));
@@ -143,11 +153,16 @@ export const tools: Tool[] = [
   {
     name: 'practice_get_question', title: '查看题目', annotations: read,
     description: 'Full question: prompt, outline, script (model answer), reference link, and its practice history with notes, newest first.',
-    inputSchema: schema({ question: str('Question id, own code (e.g. A01) or Q-number (e.g. Q0012).'), history_limit: { type: 'integer', minimum: 0, maximum: 100 } }, ['question']),
+    inputSchema: schema({ question: str('Question id, own code (e.g. A01) or Q-number (e.g. Q0012).'), company: str('Optional company id or name: show the answer that company\'s list uses (its own version or the shared one).'), history_limit: { type: 'integer', minimum: 0, maximum: 100 } }, ['question']),
     async run(service, args) {
-      const { item, all } = await findItem(service, args.question);
-      const history = (await service.history(item.id)).filter(entry => !entry.deleted).slice(0, Number(args.history_limit ?? 20));
-      return { ...summary(item, all), prompt: item.prompt, outline: item.outline,
+      const { item: shared, all } = await findItem(service, args.question);
+      // With a company, the outline, script, progress and history are those of the answer that company's list uses.
+      const company = args.company === undefined ? null : findCompany(args.company, all);
+      const row = company ? companyRow(company.id, shared.id, all) : undefined;
+      if (company && !row) throw new PracticeError(`${displayCode(shared)} 不在 ${company.name} 的清单里。`, 404);
+      const item = row ?? shared;
+      const history = (await service.history(item.id, row?.variant_id ?? null)).filter(entry => !entry.deleted).slice(0, Number(args.history_limit ?? 20));
+      return { ...summary(item, all), ...(company ? { company: company.name, answer: row?.variant_id ? 'company' : 'shared' } : {}), prompt: item.prompt, outline: item.outline,
         script: item.script, reference_url: item.reference_url, group_id: item.group_id,
         history: history.map(entry => ({ day: entry.study_day, rating: entry.rating, note: entry.note, at: entry.created_at })) };
     },
@@ -159,12 +174,16 @@ export const tools: Tool[] = [
       question: str('Question id, own code or Q-number.'),
       rating: { type: 'string', enum: ['fluent', 'shaky', 'unknown'], description: 'fluent = answered smoothly, shaky = stumbled, unknown = could not answer.' },
       note: str('The answer and feedback, up to 20000 characters. Markdown is fine.'),
+      company: str('Optional company id or name. When that company has its own version of the answer, the attempt counts for that version; otherwise for the shared answer.'),
     }, ['question']),
     async run(service, args) {
-      const { item } = await findItem(service, args.question);
+      const { item, all } = await findItem(service, args.question);
+      const company = args.company === undefined ? null : findCompany(args.company, all);
+      const row = company ? companyRow(company.id, item.id, all) : undefined;
+      if (company && !row) throw new PracticeError(`${displayCode(item)} 不在 ${company.name} 的清单里。`, 404);
       const id = crypto.randomUUID();
-      await service.practice({ itemId: item.id, revision: item.revision, id, rating: args.rating ?? null, note: args.note ?? '', day: studyDay(service.clock()) });
-      return { recorded: true, attempt_id: id, question: displayCode(item) };
+      await service.practice({ itemId: item.id, variantId: row?.variant_id ?? null, revision: item.revision, id, rating: args.rating ?? null, note: args.note ?? '', day: studyDay(service.clock()) });
+      return { recorded: true, attempt_id: id, question: displayCode(item), ...(company ? { company: company.name, answer: row?.variant_id ? 'company' : 'shared' } : {}) };
     },
   },
   {
@@ -218,10 +237,64 @@ export const tools: Tool[] = [
   },
   {
     name: 'practice_add_interview', title: '添加面试', annotations: write,
-    description: 'Add an upcoming interview so it shows with a countdown in today\'s plan.',
+    description: 'Add an upcoming interview to a company\'s schedule so it shows with a countdown in today\'s plan. A new company name creates the company; codes join that company\'s practice list.',
     inputSchema: schema({ company: str('Company name.'), day: str('YYYY-MM-DD.'), stage: str('e.g. 一次面接.'), note: str('Notes, up to 2000 characters.'), codes: str('Questions to prepare, one code per line; the site shows how many are not passed yet.') }, ['company', 'day']),
     async run(service, args) {
       return service.saveInterview({ mode: 'create', id: crypto.randomUUID(), company: args.company, day: args.day, stage: args.stage ?? '', note: args.note ?? '', source: args.codes ?? '' });
+    },
+  },
+  {
+    name: 'practice_companies', title: '企业清单', annotations: read,
+    description: 'Companies with their practice lists. Each row uses the company\'s own version of the answer (answer="company", its own outline, script and progress) or the shared answer (answer="shared"). own = a question only this company asks; hidden = the question or its category is archived but stays on the list.',
+    inputSchema: schema({ company: str('Optional company id or name: only that company, with full rows.'), include_archived: { type: 'boolean' } }),
+    async run(service, args) {
+      const all = await bank(service);
+      const chosen = args.company === undefined ? all.companies.filter(entry => args.include_archived === true || !entry.archived) : [findCompany(args.company, all)];
+      return { companies: chosen.map(company => {
+        const rows = all.companyItems.filter(row => row.company_id === company.id);
+        return { id: company.id, name: company.name, note: clip(company.note, 300), archived: !!company.archived, passed: rows.filter(row => fluentProgress(row).score >= 100).length, total: rows.length,
+          interviews: all.interviews.filter(entry => entry.company_id === company.id && !entry.archived).map(entry => ({ id: entry.id, stage: entry.stage, day: entry.day })),
+          questions: rows.map(row => ({ id: row.id, code: displayCode(row), number: questionCode(row), prompt: clip(row.prompt, 120), answer: row.variant_id ? 'company' : 'shared',
+            own: !!row.own, hidden: !!row.hidden, rating: row.current_rating, progress: `${fluentProgress(row).score}/100`, has_outline: !!row.outline.trim() })) };
+      }) };
+    },
+  },
+  {
+    name: 'practice_save_company', title: '新建或修改企业', annotations: write,
+    description: 'Create a company (name must be new) or rename it / change its note when company_id is given.',
+    inputSchema: schema({ company_id: str('Existing company id; leave out to create.'), name: str('Company name.'), note: str('Notes, up to 2000 characters.') }, ['name']),
+    async run(service, args) {
+      return args.company_id === undefined
+        ? service.companies.saveCompany({ mode: 'create', id: crypto.randomUUID(), name: args.name, note: args.note ?? '' })
+        : service.companies.saveCompany({ mode: 'update', id: args.company_id, name: args.name, note: args.note });
+    },
+  },
+  {
+    name: 'practice_company_add_questions', title: '加题到企业清单', annotations: write,
+    description: 'Add questions to a company list. Questions from the company bank (企业专用题库) start with an empty company version of the answer; others use the shared answer.',
+    inputSchema: schema({ company: str('Company id or name.'), questions: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 200, description: 'Question ids, own codes or Q-numbers.' } }, ['company', 'questions']),
+    async run(service, args) {
+      const all = await bank(service), company = findCompany(args.company, all);
+      const ids: string[] = [];
+      for (const ref of Array.isArray(args.questions) ? args.questions : []) ids.push((await findItem(service, ref, all)).item.id);
+      return service.companies.saveCompanyItems({ mode: 'add', companyId: company.id, itemIds: ids });
+    },
+  },
+  {
+    name: 'practice_company_answer', title: '修改本公司版回答', annotations: write,
+    description: 'For a question on a company list: mode "company" switches it to the company\'s own version and saves outline/script when given (fields left out stay); mode "shared" switches back to the shared answer (the company version and its history are kept and come back when switched again). Never invent personal experiences.',
+    inputSchema: schema({ company: str('Company id or name.'), question: str('Question id, own code or Q-number.'), mode: { type: 'string', enum: ['company', 'shared'] },
+      outline: str('Company version outline (key points).'), script: str('Company version model answer.') }, ['company', 'question', 'mode']),
+    async run(service, args) {
+      const all = await bank(service), company = findCompany(args.company, all), { item } = await findItem(service, args.question, all);
+      if (!companyRow(company.id, item.id, all)) throw new PracticeError(`${displayCode(item)} 不在 ${company.name} 的清单里。`, 404);
+      if (args.mode === 'shared') { await service.companies.saveVariant({ mode: 'shared', companyId: company.id, itemId: item.id }); return { company: company.name, answer: 'shared' }; }
+      await service.companies.saveVariant({ mode: 'open', companyId: company.id, itemId: item.id });
+      if (args.outline !== undefined || args.script !== undefined) {
+        const row = companyRow(company.id, item.id, await bank(service))!;
+        await service.companies.saveVariant({ mode: 'save', variantId: row.variant_id, revision: row.variant_revision, outline: args.outline, script: args.script });
+      }
+      return { company: company.name, answer: 'company' };
     },
   },
   {

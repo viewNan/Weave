@@ -21,7 +21,7 @@ class SqlStatement implements Statement {
 }
 class TestDatabase implements PracticeDatabase {
   raw = new DatabaseSync(':memory:');
-  constructor(numbers = true, upgrade = numbers) { this.raw.exec('PRAGMA foreign_keys=ON'); this.raw.exec(readFileSync(new URL('../migrations/0021_practice_templates.sql', import.meta.url), 'utf8')); this.raw.exec(readFileSync(new URL('../migrations/0022_practice_planner.sql', import.meta.url), 'utf8')); this.raw.exec(readFileSync(new URL('../migrations/0013_practice.sql', import.meta.url), 'utf8')); if (numbers) this.raw.exec(readFileSync(new URL('../migrations/0014_practice_question_numbers.sql', import.meta.url), 'utf8')); if (upgrade) { this.raw.exec(readFileSync(new URL('../migrations/0018_practice_upgrade.sql', import.meta.url), 'utf8')); this.raw.exec(readFileSync(new URL('../migrations/0019_practice_question_type.sql', import.meta.url), 'utf8')); } }
+  constructor(numbers = true, upgrade = numbers) { this.raw.exec('PRAGMA foreign_keys=ON'); this.raw.exec(readFileSync(new URL('../migrations/0021_practice_templates.sql', import.meta.url), 'utf8')); this.raw.exec(readFileSync(new URL('../migrations/0022_practice_planner.sql', import.meta.url), 'utf8')); this.raw.exec(readFileSync(new URL('../migrations/0013_practice.sql', import.meta.url), 'utf8')); if (numbers) this.raw.exec(readFileSync(new URL('../migrations/0014_practice_question_numbers.sql', import.meta.url), 'utf8')); if (upgrade) { this.raw.exec(readFileSync(new URL('../migrations/0018_practice_upgrade.sql', import.meta.url), 'utf8')); this.raw.exec(readFileSync(new URL('../migrations/0019_practice_question_type.sql', import.meta.url), 'utf8')); this.raw.exec(readFileSync(new URL('../migrations/0024_practice_companies.sql', import.meta.url), 'utf8')); } }
   prepare(sql: string) { return new SqlStatement(this.raw, sql); }
   async batch(statements: Statement[]) {
     this.raw.exec('BEGIN');
@@ -453,6 +453,8 @@ test('upgrade migration keeps existing questions, numbers and attempts and adds 
   db.raw.exec(readFileSync(new URL('../migrations/0018_practice_upgrade.sql', import.meta.url), 'utf8'));
   assert.deepEqual({ ...db.raw.prepare('SELECT * FROM practice_items').get()! }, { ...item, code: '', script: '', reference_url: '' });
   assert.deepEqual(db.raw.prepare('SELECT * FROM practice_attempts').all(), history);
+  for (const name of ['0019_practice_question_type', '0024_practice_companies']) db.raw.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8'));
+  assert.deepEqual(db.raw.prepare('SELECT * FROM practice_attempts').all().map(row => ({ ...row })), history.map(row => ({ ...row, variant_id: null })));
   const dashboard = await new PracticeService(db).dashboard();
   assert.equal(dashboard.items[0].question_number, 1); assert.equal(dashboard.dailyGoal, 5);
 });

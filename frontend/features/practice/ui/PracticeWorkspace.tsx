@@ -11,7 +11,7 @@ import { Input } from '../../../components/ui/input';
 import { Switch } from '../../../components/ui/switch';
 import { Textarea } from '../../../components/ui/textarea';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { filterItems, isDeepDive, listItems, displayCode, displayCodeList, parseCodeList, ratingLabels, studyDay, type Rating, MAX_SCRIPT, nextStudyDayDelay, practiceQueue, type Attempt, type Dashboard, type PracticeInterview, type ImportChange, type PracticeGroup, type PracticeItem, type StatusFilter } from '../domain';
+import { filterItems, isDeepDive, listItems, displayCode, displayCodeList, parseCodeList, ratingLabels, studyDay, type Rating, MAX_SCRIPT, nextStudyDayDelay, practiceQueue, type Attempt, type Dashboard, type PracticeInterview, type ImportChange, type PracticeGroup, type PracticeItem, type StatusFilter, type CompanyItem } from '../domain';
 import { exportMarkdown, type PracticeExportSnapshot } from '../export';
 import { importInstructions, parseImport, type ImportResult } from '../import-format';
 import DetailContent from './DetailContent';
@@ -21,11 +21,17 @@ import { itemBody, itemUpdateBody, type ItemChanges } from '../item-edit';
 import { ChangeList, ImportHistory } from './ImportViews';
 import { PracticeList, selectStyle } from './PracticeViews';
 import StrategyDrawer from './StrategyDrawer';
+import { AddQuestions, CompanyDetail, CompanyList, SharedAnswer } from './CompanyViews';
 import { InterviewForm, PlannerContent, TodayPanel, type PlanPrefill } from './PlannerViews';
 
 type Preview = Pick<ImportResult, 'errors' | 'count'> & { added: number; updated: number; unchanged: number; changes: ImportChange[]; imported: boolean };
 type Editor = { id?: string; groupId: string; prompt: string; outline: string; code: string; question_type: string; script: string; reference_url: string; sortOrder: number; starred: boolean; archived: boolean; revision?: number };
-type Modal = 'import' | 'imports' | 'manage' | 'export' | 'goal' | 'custom' | 'plan' | 'interview';
+type Modal = 'import' | 'imports' | 'manage' | 'export' | 'goal' | 'custom' | 'plan' | 'interview' | 'company' | 'add-questions' | 'convert';
+type Tab = 'today' | 'bank' | 'company';
+const tabs: [Tab, string][] = [['today', '今天'], ['bank', '题库'], ['company', '企业']];
+/** A company row's own answer, if it has one; bank questions and shared-answer rows have none. */
+const variantOf = (item: PracticeItem) => ('variant_id' in item ? (item as CompanyItem).variant_id : null) ?? undefined;
+const isCompanyRow = (item: PracticeItem): item is CompanyItem => 'company_id' in item;
 async function request<T>(url: string, body?: unknown): Promise<T> {
   const response = await fetch(url, { cache: 'no-store', ...(body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
   const data = await response.json();
@@ -39,7 +45,7 @@ export default function PracticeWorkspace() {
   const [data, setData] = useState<Dashboard | null>(null), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false), lock = useRef(false), selectedSets = useRef<string[]>([]), loadVersion = useRef(0);
   const [status, setStatus] = useState<StatusFilter>('all'), [search, setSearch] = useState(''), [categoryId, setCategoryId] = useState('');
-  const [session, setSession] = useState<{ key: number; queue: string[]; custom: boolean } | null>(null), [strategy, setStrategy] = useState(false);
+  const [session, setSession] = useState<{ key: number; queue: string[]; custom: boolean; companyId?: string } | null>(null), [strategy, setStrategy] = useState(false);
   const detailEditing = useFieldEditor(saveItem);
   const dataRef = useRef(data); dataRef.current = data;
   const visits = useRef(new Map<string, { id: string; day: string; until: number; detail: boolean }>());
@@ -47,6 +53,11 @@ export default function PracticeWorkspace() {
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
   const [selected, setSelected] = useState<Set<string> | null>(null);
+  const [tab, setTab] = useState<Tab>('today'), [companyId, setCompanyId] = useState<string | null>(null), [detailCompany, setDetailCompany] = useState<string | null>(null);
+  const [companyForm, setCompanyForm] = useState<{ id?: string; name: string; templateId?: string } | null>(null);
+  const [convertResult, setConvertResult] = useState<{ added: number; missing: string[]; hidden: { code: string; group: string }[] } | null>(null);
+  useEffect(() => { try { const value = localStorage.getItem('practice-tab'); if (value === 'today' || value === 'bank' || value === 'company') setTab(value); } catch {} }, []);
+  function changeTab(value: Tab) { setTab(value); setSelected(null); try { localStorage.setItem('practice-tab', value); } catch {} }
   const [modal, setModal] = useState<Modal | null>(null), [editor, setEditor] = useState<Editor | null>(null);
   const [exportScope, setExportScope] = useState<'current' | 'all'>('current'), [exportText, setExportText] = useState(''), [exportLoading, setExportLoading] = useState(false);
   const [exportSummary, setExportSummary] = useState<{ sets: number; items: number; attempts: number } | null>(null);
@@ -58,7 +69,8 @@ export default function PracticeWorkspace() {
   const [customSource, setCustomSource] = useState('');
   const [planPrefill, setPlanPrefill] = useState<PlanPrefill | null>(null), [interview, setInterview] = useState<PracticeInterview | undefined>(undefined);
   const openPlanner = (prefill: PlanPrefill | null = null) => { setPlanPrefill(prefill); openModal('plan'); };
-  const openInterview = (value?: PracticeInterview) => { setInterview(value); openModal('interview'); };
+  const [interviewCompany, setInterviewCompany] = useState<string | undefined>(undefined);
+  const openInterview = (value?: PracticeInterview, company?: string) => { setInterview(value); setInterviewCompany(company); openModal('interview'); };
   const copyText = (text: string) => { void navigator.clipboard.writeText(text).then(() => setNotice('已复制。')).catch(() => setError('复制失败，请手动选择文本。')); };
   const [templateEditor, setTemplateEditor] = useState<{ id: string; name: string; create: boolean } | null>(null);
   useEffect(() => { try { setCustomSource(localStorage.getItem('practice-custom') ?? ''); } catch {} }, []);
@@ -94,17 +106,21 @@ export default function PracticeWorkspace() {
     window.addEventListener('focus', refresh); document.addEventListener('visibilitychange', refresh);
     return () => { clearTimeout(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
   }, [data, load]);
+  const historyUrl = (id: string, variantId?: string) => `${endpoint}?itemId=${encodeURIComponent(id)}${variantId ? `&variantId=${encodeURIComponent(variantId)}` : ''}`;
+  const detailVariant = useRef<string | undefined>(undefined);
   const loadHistory = useCallback(async (id: string) => {
-    const result = await request<{ attempts: Attempt[] }>(`${endpoint}?itemId=${encodeURIComponent(id)}`);
+    const result = await request<{ attempts: Attempt[] }>(historyUrl(id, detailVariant.current));
     setAttempts(result.attempts);
   }, []);
+  const openVariant = detailId && detailCompany ? data?.companyItems.find(row => row.company_id === detailCompany && row.id === detailId)?.variant_id ?? undefined : undefined;
+  detailVariant.current = openVariant;
   useEffect(() => {
     let active = true; setAttempts(null);
-    if (detailId) void request<{ attempts: Attempt[] }>(`${endpoint}?itemId=${encodeURIComponent(detailId)}`)
+    if (detailId) void request<{ attempts: Attempt[] }>(historyUrl(detailId, openVariant))
       .then(result => { if (active) setAttempts(result.attempts); })
       .catch(value => { if (active) setError(value.message); });
     return () => { active = false; };
-  }, [detailId]);
+  }, [detailId, openVariant]);
   useEffect(() => {
     if (modal !== 'export') return;
     let active = true; setExportText(''); setExportSummary(null); setExportLoading(true); setError('');
@@ -115,11 +131,12 @@ export default function PracticeWorkspace() {
     return () => { active = false; };
   }, [modal, exportScope, data?.setIds.join(',')]);
 
-  async function mutate(body: Record<string, unknown>, options: { setIds?: string[]; close?: boolean; quiet?: boolean } = {}) {
+  async function mutate(body: Record<string, unknown>, options: { setIds?: string[]; close?: boolean; quiet?: boolean; result?: (value: Record<string, unknown>) => void } = {}) {
     if (lock.current) return false;
     lock.current = true; setBusy(true); setError(''); setNotice('');
     try {
       const result = await request<{ id?: string }>(endpoint, body);
+      options.result?.(result);
       const next = await load(options.setIds ?? (body.action === 'set' && !body.id && result.id ? [...selectedSets.current, result.id] : undefined));
       if (detailId) await loadHistory(detailId);
       if (options.close) { setEditor(null); setModal(null); }
@@ -147,7 +164,8 @@ export default function PracticeWorkspace() {
   const templates = data?.templates ?? [], archivedTemplates = templates.filter(template => template.archived);
   const activeGroups = data?.groups.filter(group => !group.archived) ?? [];
   const activeItems = data?.items.filter(item => !item.archived && activeGroups.some(group => group.id === item.group_id)) ?? [];
-  const practiced = activeItems.filter(item => item.today_count > 0).length;
+  // A company's own answer is practised apart from the shared one, so each answer counts once toward the goal.
+  const practiced = new Set([...activeItems, ...(data?.companyItems ?? [])].filter(item => item.today_count > 0).map(item => `${item.id}|${variantOf(item) ?? ''}`)).size;
   // Import and management act on one set; default to the first selected one.
   const target = data?.sets.some(set => set.id === targetSetId) ? targetSetId : data?.setId ?? '';
   const targetPicker = data && data.sets.length > 1 && <label className="block space-y-2 text-sm"><span>{t('目标练习集')}</span><select className={`${selectStyle} w-full`} value={target} disabled={busy} onChange={event => { setTargetSetId(event.target.value); setPreview(null); }}>{data.sets.map(set => <option key={set.id} value={set.id}>{set.name}</option>)}</select></label>;
@@ -167,7 +185,7 @@ export default function PracticeWorkspace() {
   const categoryOption = (group: { id: string; name: string }) => <option key={group.id} value={group.id}>{group.name}（{listContent.filter(item => item.group_id === group.id).length}）</option>;
   const visible = filterItems(listContent, selectedCategory, status, search);
   const picked = visible.filter(item => selected?.has(item.id));
-  const detailItem = data?.items.find(item => item.id === detailId);
+  const detailItem: PracticeItem | undefined = detailCompany ? data?.companyItems.find(row => row.company_id === detailCompany && row.id === detailId) : data?.items.find(item => item.id === detailId);
   const aiInstructions = `${language === 'zh-CN' ? importInstructions : importInstructionsEnglish}\n${t('列表编号支持 A01、S1-01 和深挖 SA01、sf3、SA01-2；深挖按第二个字母归类（SA 属于 A），S1-01 仍属于 S。未声明字母时优先匹配目标集的 A. 等前缀分类，否则按已有常规或深挖编号寻找唯一未归档分类；无法唯一确定会报行号错误。分类先精确匹配，否则去掉两侧开头的 X. 前缀后唯一同名则复用；有歧义请使用完整分类名。忽略表头：对应主干大类、深挖新编号。')}`;
   const parsed = useMemo(() => parseImport(source), [source]);
   const importErrors = preview?.errors ?? parsed.errors;
@@ -178,27 +196,46 @@ export default function PracticeWorkspace() {
   }
   async function saveItem(item: PracticeItem, changes: ItemChanges) {
     while (lock.current) await new Promise(resolve => setTimeout(resolve, 25));
+    if (isCompanyRow(item)) return saveCompanyRow(item, changes);
     const current = dataRef.current?.items.find(value => value.id === item.id) ?? item;
     return mutate(itemUpdateBody(item, current, changes), { quiet: true });
   }
+  /** Outline and script of a company's own answer go to that answer; everything else belongs to the question itself. */
+  async function saveCompanyRow(item: CompanyItem, changes: ItemChanges) {
+    const current = dataRef.current?.companyItems.find(row => row.company_id === item.company_id && row.id === item.id) ?? item;
+    const { outline, script, ...shared } = changes;
+    const own: ItemChanges = item.variant_id ? { outline, script } : {};
+    if (!item.variant_id) Object.assign(shared, outline === undefined ? {} : { outline }, script === undefined ? {} : { script });
+    let next: Dashboard | boolean = true;
+    if (item.variant_id && (outline !== undefined || script !== undefined)) {
+      for (const field of ['outline', 'script'] as const) if (own[field] !== undefined && current[field] !== item[field]) throw new Error('此字段已在别处修改。请保留草稿或放弃后重新编辑。');
+      next = await mutate({ action: 'variant', mode: 'save', variantId: item.variant_id, revision: current.variant_revision, ...own }, { quiet: true });
+    }
+    if (next && Object.keys(shared).length) {
+      const base = { ...current, outline: current.shared_outline, script: current.shared_script };
+      next = await mutate(itemUpdateBody(base, base, shared), { quiet: true });
+    }
+    return next && typeof next === 'object' ? { items: next.companyItems.filter(row => row.company_id === item.company_id) } : next;
+  }
   async function quickRate(item: PracticeItem, rating: Rating, detail = false) {
     if (lock.current) return;
-    const day = studyDay(), old = visits.current.get(item.id);
+    const day = studyDay(), key = `${item.id}|${variantOf(item) ?? ''}`, old = visits.current.get(key);
     const visit = old && old.day === day && old.detail === detail && (detail || old.until > Date.now()) ? old : { id: crypto.randomUUID(), day, until: Infinity, detail };
-    visits.current.set(item.id, visit);
-    if (!await mutate({ action: 'practice', itemId: item.id, revision: item.revision, day, id: visit.id, rating }, { quiet: true })) return;
+    visits.current.set(key, visit);
+    if (!await mutate({ action: 'practice', itemId: item.id, variantId: variantOf(item), revision: item.revision, day, id: visit.id, rating }, { quiet: true })) return;
     visit.until = Date.now() + 8000;
-    if (!detail) { for (const [id, value] of visits.current) if (id !== item.id && !value.detail) visits.current.delete(id); }
+    if (!detail) { for (const [id, value] of visits.current) if (id !== key && !value.detail) visits.current.delete(id); }
     setToast({ itemId: item.id, id: visit.id, rating }); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), 8000);
   }
   async function undoQuick() {
     if (!toast || lock.current) return;
-    const item = dataRef.current?.items.find(item => item.id === toast.itemId); if (!item) return;
-    if (await mutate({ action: 'attempt', itemId: item.id, attemptId: toast.id, revision: item.revision, deleted: 1 }, { quiet: true })) { visits.current.delete(item.id); setToast(null); }
+    const item = dataRef.current?.items.find(item => item.id === toast.itemId) ?? dataRef.current?.companyItems.find(item => item.id === toast.itemId); if (!item) return;
+    if (await mutate({ action: 'attempt', itemId: item.id, attemptId: toast.id, revision: item.revision, deleted: 1 }, { quiet: true })) { for (const key of visits.current.keys()) if (key.startsWith(`${item.id}|`)) visits.current.delete(key); setToast(null); }
   }
-  const star = (item: PracticeItem) => { void mutate({ ...itemBody(item), starred: !item.starred }, { quiet: true }); };
+  // A company row shows the company's outline, so it stars through the bulk action and never rewrites the question's own answer.
+  const star = (item: PracticeItem) => { void mutate(isCompanyRow(item) ? { action: 'bulk', items: [{ id: item.id, revision: item.revision }], starred: !item.starred } : { ...itemBody(item), starred: !item.starred }, { quiet: true }); };
   function openRow(id: string) {
-    if (!selected) { visits.current.delete(id); setError(''); setDetailId(id); return; }
+    if (!selected) { visits.current.delete(`${id}|`); setError(''); setDetailCompany(null); setDetailId(id); return; }
     const next = new Set(selected);
     if (!next.delete(id)) next.add(id);
     setSelected(next);
@@ -206,9 +243,21 @@ export default function PracticeWorkspace() {
   async function bulk(changes: Record<string, boolean>) {
     if (await mutate({ action: 'bulk', items: picked.map(item => ({ id: item.id, revision: item.revision })), ...changes })) setSelected(new Set());
   }
-  function startSession(items: PracticeItem[], custom = false) {
+  function startSession(items: PracticeItem[], custom = false, company?: string) {
     if (!items.length) return;
-    setError(''); setNotice(''); setDetailId(null); setModal(null); setSession({ key: Date.now(), queue: practiceQueue(items, custom ? false : shuffle), custom });
+    setError(''); setNotice(''); setDetailId(null); setDetailCompany(null); setModal(null); setSession({ key: Date.now(), queue: practiceQueue(items, custom ? false : shuffle), custom, companyId: company });
+  }
+  function openCompanyRow(row: CompanyItem) { visits.current.delete(`${row.id}|${row.variant_id ?? ''}`); setError(''); setDetailCompany(row.company_id); setDetailId(row.id); }
+  async function saveCompanyForm() {
+    if (!companyForm) return;
+    if (companyForm.templateId) {
+      const done = await mutate({ action: 'convert_template', templateId: companyForm.templateId, name: companyForm.name, companyId: crypto.randomUUID() },
+        { quiet: true, result: value => { setConvertResult(value as typeof convertResult); setCompanyId(String(value.companyId)); } });
+      if (done) setCompanyForm(null);
+      return;
+    }
+    const id = companyForm.id ?? crypto.randomUUID();
+    if (await mutate({ action: 'company', mode: companyForm.id ? 'update' : 'create', id, name: companyForm.name }, { quiet: true })) { setCompanyForm(null); setModal(null); setCompanyId(id); }
   }
   async function runImport(isPreview: boolean) {
     if (lock.current || !data) return;
@@ -233,6 +282,7 @@ export default function PracticeWorkspace() {
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  const openCompany = companyId ? data?.companies.find(company => company.id === companyId) : undefined;
   const setLabel = data?.sets.filter(set => data.setIds.includes(set.id)).map(set => set.name) ?? [];
   const goalMet = !!data && practiced >= data.dailyGoal;
   const menuItems: [Modal, string, typeof Import][] = [['import', '导入', Import], ['imports', '导入记录', History], ['export', '导出', Download], ['manage', '管理分类与题库', Settings2], ['goal', '每日目标', Target]];
@@ -254,7 +304,11 @@ export default function PracticeWorkspace() {
           </>}</DropdownMenu>
         </div>
       </header>
-      <div className="flex flex-col gap-2">
+      {/* Underline tabs (DESIGN.md): one place per job, so the bank list no longer carries the day's plan or the companies. */}
+      <div role="tablist" aria-label={t('练习视图')} className="flex overflow-x-auto border-b">{tabs.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key}
+        className={`-mb-px min-h-11 shrink-0 border-b-2 px-4 text-sm ${tab === key ? 'border-foreground font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+        onClick={() => changeTab(key)}>{t(label)}</button>)}</div>
+      {tab === 'bank' && <><div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Input className="h-11 w-full min-w-0 sm:w-44" aria-label={t('搜索编号、题目或要点')} placeholder={t('搜索')} value={search} onChange={event => setSearch(event.target.value)}/>
           <select aria-label={t('筛选大分类')} className={`${selectStyle} w-full min-w-0 sm:w-48`} value={selectedCategory} onChange={event => setCategoryId(event.target.value)}>
@@ -270,20 +324,27 @@ export default function PracticeWorkspace() {
         </div>
       </div>
       {selected && <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 p-2 text-sm"><span className="px-2">{t('已选 {0} 题', picked.length)}</span><Button variant="ghost" onClick={() => setSelected(new Set(picked.length === visible.length ? [] : visible.map(item => item.id)))}>{t(picked.length === visible.length && picked.length ? '取消全选' : '全选')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => void bulk({ starred: true })}>{t('加星标')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => void bulk({ starred: false })}>{t('取消星标')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => { if (window.confirm(t('归档所选题目？练习历史会保留。'))) void bulk({ archived: true }); }}>{t('归档')}</Button><Button className="ml-auto" onClick={() => setSelected(null)}>{t('完成')}</Button></div>}
+      </>}
     </>}
-    {data && data.sets.length > 0 && activeItems.length > 0 && !selected && <TodayPanel data={data} items={contentItems} groups={activeGroups} busy={busy} onStart={list => startSession(list, true)}
+    {data && data.sets.length > 0 && activeItems.length > 0 && tab === 'today' && <TodayPanel data={data} items={contentItems} groups={activeGroups} busy={busy} onStart={(list, company) => startSession(list, true, company)}
       onMutate={body => mutate(body, { quiet: true })} onPlan={() => openPlanner()} onInterview={openInterview} onCopy={copyText}/>}
     {error && !session && <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{t(error)}</div>}
     {notice && !session && <p role="status" className="text-xs text-muted-foreground">{t(notice)}</p>}
     {!data ? <Card><CardContent className="space-y-3 p-5 !pt-5"><p>{t('加载中…')}</p>{error && <Button variant="outline" onClick={() => void load().then(() => setError('')).catch(value => setError(value.message))}>{t('重试')}</Button>}</CardContent></Card> : !data.sets.length ?
       <Card><CardContent className="space-y-4 p-6 !pt-6"><h2 className="font-semibold">{t('创建第一个练习集')}</h2><p className="text-sm text-muted-foreground">{t('分类、题目和关键词提示都可以自由编辑。')}</p><form className="flex gap-2" onSubmit={async event => { event.preventDefault(); await mutate({ action: 'set', name: setName }); }}><Input className="min-w-0 flex-1" aria-label={t('练习集名称')} placeholder={t('练习集名称')} value={setName} maxLength={100} onChange={event => setSetName(event.target.value)} required/><Button disabled={busy}>{t('创建')}</Button></form></CardContent></Card> :
       !activeItems.length ? <div className="space-y-3 rounded-lg border p-6 text-center"><p className="text-sm text-muted-foreground">{t('还没有题目，导入内容即可开始。')}</p><Button onClick={() => openModal('import')}><Import size={15}/>{t('导入')}</Button></div> :
+      tab === 'today' ? null : tab === 'company' ? (openCompany ? <CompanyDetail data={data} company={openCompany} busy={busy} onBack={() => setCompanyId(null)} onMutate={body => mutate(body, { quiet: true })}
+        onStart={rows => startSession(rows, true, openCompany.id)} onOpenRow={openCompanyRow} onAdd={() => openModal('add-questions')} onInterview={value => openInterview(value, openCompany.id)}
+        onRename={() => { setCompanyForm({ id: openCompany.id, name: openCompany.name }); openModal('company'); }}/>
+        : <CompanyList data={data} busy={busy} onOpen={setCompanyId} onCreate={() => { setCompanyForm({ name: '' }); openModal('company'); }}
+          onConvert={templateId => { setConvertResult(null); setCompanyForm({ name: templates.find(template => template.id === templateId)?.name ?? '', templateId }); openModal('company'); }}/>) :
       !visible.length ? <p className="py-8 text-center text-sm text-muted-foreground">{t('没有符合条件的题目。')}</p> :
       <PracticeList searching={!!search.trim()} onRate={(item, rating) => void quickRate(item, rating)} items={visible} groups={activeGroups} busy={busy} selected={selected} onOpen={openRow} onStar={star}/>}
 
     {/* Overlays share one wrapper so the page spacing rules never move them. */}
     <div>
-    {session && data && <FocusMode key={session.key} initialQueue={session.queue} items={contentItems} groups={activeGroups} day={data.day} custom={session.custom} shuffle={shuffle} busy={busy} error={error}
+    {session && data && <FocusMode key={session.key} initialQueue={session.queue} items={session.companyId ? data.companyItems.filter(row => row.company_id === session.companyId) : contentItems} groups={activeGroups}
+      company={session.companyId ? data.companies.find(company => company.id === session.companyId)?.name : undefined} day={data.day} custom={session.custom} shuffle={shuffle} busy={busy} error={error}
       onShuffle={changeShuffle} onSave={body => mutate(body, { quiet: true })} onStar={star} onEditSave={saveItem} strategy={strategy} onStrategy={setStrategy} onExit={() => { setSession(null); setError(''); }} onSchedule={prefill => { setSession(null); openPlanner(prefill); }}/>}
     {!session && <StrategyDrawer open={strategy} onOpenChange={setStrategy}/>}
 
@@ -311,7 +372,22 @@ export default function PracticeWorkspace() {
     {modal === 'plan' && data && dialog(t('复习规划'), () => setModal(null), <PlannerContent data={data} items={contentItems} groups={activeGroups} busy={busy} prefill={planPrefill}
       onMutate={body => mutate(body, { quiet: true })} onCopy={copyText}/>)}
 
-    {modal === 'interview' && data && dialog(t(interview ? '编辑面试' : '添加面试'), () => setModal(null), <InterviewForm key={interview?.id ?? 'new'} interview={interview} items={contentItems} templates={data.templates} busy={busy} prompt={customInstructions}
+    {modal === 'interview' && data && dialog(t(interview ? '编辑面试' : '添加面试'), () => setModal(null), <InterviewForm key={interview?.id ?? 'new'} interview={interview} companies={data.companies} presetCompany={data.companies.find(company => company.id === interviewCompany)?.name} busy={busy}
+      onMutate={body => mutate(body, { quiet: true })} onDone={() => setModal(null)}/>)}
+
+    {modal === 'company' && data && dialog(t(convertResult ? '已转成企业清单' : companyForm?.templateId ? '把模板转成企业清单' : companyForm?.id ? '重命名企业' : '新建企业'), () => { setModal(null); setCompanyForm(null); setConvertResult(null); }, convertResult ? <>
+      <p className="text-sm">{t('加入了 {0} 道题，原来的回答和进度都保留。模板已归档，需要时可以在「自定义」里恢复。', convertResult.added)}</p>
+      {convertResult.hidden.length > 0 && <p className="text-sm text-muted-foreground">{t('其中这些题在已归档的分类里，分类保持归档，只在这家公司的清单里显示：{0}', convertResult.hidden.map(entry => `${entry.code}（${entry.group}）`).join('、'))}</p>}
+      {convertResult.missing.length > 0 && <p role="alert" className="text-sm text-destructive">{t('没找到这些题号：{0}', convertResult.missing.join('、'))}</p>}
+      <div className="flex justify-end"><Button onClick={() => { setModal(null); setConvertResult(null); }}>{t('好的')}</Button></div>
+    </> : companyForm && <form className="space-y-4" onSubmit={event => { event.preventDefault(); void saveCompanyForm(); }}>
+      <label className="block space-y-2 text-sm"><span>{t('企业名称')}</span><Input autoFocus required maxLength={100} value={companyForm.name} onChange={event => setCompanyForm({ ...companyForm, name: event.target.value })}/></label>
+      {companyForm.templateId && <p className="text-xs text-muted-foreground">{t('模板里的题会按原来的题号加入清单，用的是原来的回答；已归档分类里的题也会加入，但分类本身不会恢复。')}</p>}
+      <div className="flex justify-end"><Button disabled={busy || !companyForm.name.trim()}>{t(companyForm.templateId ? '转换' : '保存')}</Button></div>
+    </form>)}
+
+    {modal === 'add-questions' && data && openCompany && dialog(t('添加题目：{0}', openCompany.name), () => setModal(null), <AddQuestions company={openCompany} endpoint={endpoint} setIds={data.sets.map(set => set.id)}
+      companySetId={data.companySetId} inList={new Set(data.companyItems.filter(row => row.company_id === openCompany.id).map(row => row.id))} busy={busy}
       onMutate={body => mutate(body, { quiet: true })} onDone={() => setModal(null)}/>)}
 
     {modal === 'export' && dialog(t('导出题库与练习数据'), () => setModal(null), <>
@@ -337,8 +413,10 @@ export default function PracticeWorkspace() {
 
     {modal === 'goal' && dialog(t('每日目标'), () => setModal(null), <form className="space-y-4" onSubmit={event => { event.preventDefault(); void mutate({ action: 'goal', goal: Number(goal) }, { close: true }); }}><label className="block space-y-2 text-sm"><span>{t('每天练习的题数')}</span><Input type="number" min={1} max={500} step={1} required value={goal} onChange={event => setGoal(event.target.value)}/></label><div className="flex justify-end"><Button disabled={busy}>{busy ? t('保存中…') : t('保存')}</Button></div></form>)}
 
-    {detailItem && !editor && !session && dialog(t('练习详情'), async () => { if (await detailEditing.flush()) setDetailId(null); }, <DetailContent key={detailItem.id} item={detailItem} attempts={attempts} busy={busy} fieldEditor={detailEditing}
-      canPractice={contentItems.some(item => item.id === detailItem.id)} onStar={star} groups={activeGroups} sets={data?.sets} onRate={rating => void quickRate(detailItem, rating, true)} onPractice={async () => { if (await detailEditing.flush()) startSession([detailItem]); }}
+    {detailItem && !editor && !session && dialog(t('练习详情'), async () => { if (await detailEditing.flush()) { setDetailId(null); setDetailCompany(null); } }, <DetailContent key={`${detailItem.id}|${variantOf(detailItem) ?? ''}`} item={detailItem} attempts={attempts} busy={busy} fieldEditor={detailEditing}
+      companyLabel={isCompanyRow(detailItem) ? t(detailItem.variant_id ? '{0} 版回答' : '{0} 清单 · 通用回答', data?.companies.find(company => company.id === detailItem.company_id)?.name ?? '') : undefined}
+      extra={isCompanyRow(detailItem) ? <SharedAnswer row={detailItem}/> : undefined}
+      canPractice={isCompanyRow(detailItem) || contentItems.some(item => item.id === detailItem.id)} onStar={star} groups={activeGroups} sets={data?.sets} onRate={rating => void quickRate(detailItem, rating, true)} onPractice={async () => { if (await detailEditing.flush()) startSession([detailItem], false, isCompanyRow(detailItem) ? detailItem.company_id : undefined); }}
       footer={toast?.itemId === detailItem.id ? quickToast : null} onChange={(attemptId, changes) => void mutate({ action: 'attempt', itemId: detailItem.id, attemptId, revision: detailItem.revision, ...changes }, { quiet: true })}/>, true)}
 
     {editor && data && dialog(t(editor.id ? '编辑题目' : '新增题目'), () => setEditor(null), <form className="space-y-4" onSubmit={event => { event.preventDefault(); void mutate({ action: 'item', ...editor }, { close: true }); }}>

@@ -122,8 +122,9 @@ const studySuggestions: [id: string, title: string, type: 'work' | 'study' | 're
 
 /** Tables cleared before seeding, children before parents so foreign keys stay satisfied. */
 export const demoTables = [
-  'practice_import_changes', 'practice_imports', 'practice_attempts', 'practice_content_history', 'practice_question_numbers', 'practice_items',
-  'practice_groups', 'practice_plans', 'practice_interviews', 'practice_templates', 'practice_settings', 'practice_sets',
+  'practice_import_changes', 'practice_imports', 'practice_attempts', 'practice_variant_history', 'practice_variants', 'practice_company_items',
+  'practice_content_history', 'practice_question_numbers', 'practice_items',
+  'practice_groups', 'practice_plans', 'practice_interviews', 'practice_companies', 'practice_templates', 'practice_settings', 'practice_sets',
   'study_daily_budgets', 'study_rounds', 'study_items', 'study_suggestions', 'study_settings', 'study_session_state',
   'meal_logs', 'daily_recipe_recommendations', 'recipe_generation_runs', 'recipe_login_attempts', 'food_preferences', 'recipes', 'recipe_categories',
   'morning_brief_generation_locks', 'morning_brief_regenerations', 'morning_briefs', 'atlas_documents', 'atlas_maps',

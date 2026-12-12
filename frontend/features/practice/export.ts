@@ -6,6 +6,10 @@ export type PracticeExportSnapshot = {
   groups: (PracticeGroup & { name_key: string })[];
   items: (Pick<PracticeItem, 'id' | 'question_number' | 'group_id' | 'prompt' | 'outline' | 'question_type' | 'code' | 'script' | 'reference_url' | 'sort_order' | 'starred' | 'archived' | 'revision'> & { prompt_key: string })[];
   attempts: (Attempt & { sequence: number })[];
+  /** Company lists and per-company answers; attempts with a variant_id practised that variant, not the shared answer. */
+  companies?: { id: string; name: string; note: string; archived: number; created_at: string }[];
+  company_items?: { company_id: string; item_id: string; sort_order: number; archived: number }[];
+  variants?: { id: string; company_id: string; item_id: string; outline: string; script: string; archived: number; revision: number }[];
 };
 
 function fenced(value: string, language = 'text') {
@@ -19,8 +23,9 @@ const json = (value: unknown) => fenced(JSON.stringify(value, null, 2), 'json');
 export function exportMarkdown(snapshot: PracticeExportSnapshot): string {
   const day = studyDay(new Date(snapshot.exported_at)), attempts = new Map<string, PracticeExportSnapshot['attempts']>();
   for (const attempt of snapshot.attempts) {
-    if (!attempts.has(attempt.item_id)) attempts.set(attempt.item_id, []);
-    attempts.get(attempt.item_id)!.push(attempt);
+    const key = attempt.variant_id ? `variant:${attempt.variant_id}` : attempt.item_id;
+    if (!attempts.has(key)) attempts.set(key, []);
+    attempts.get(key)!.push(attempt);
   }
   const lines = ['# Weave 练习题库完整导出', '', `导出时间（UTC）：${snapshot.exported_at}`, `范围：${snapshot.scope === 'all' ? '全部题库' : '所选题库'}；学习日：${day}；时区：Asia/Tokyo；凌晨 04:00 分界。`,
     `共 ${snapshot.sets.length} 个题库、${snapshot.groups.length} 个分类、${snapshot.items.length} 道题、${snapshot.attempts.length} 条记录（包含已归档题目和已删除记录）。`, '',
@@ -47,6 +52,23 @@ export function exportMarkdown(snapshot: PracticeExportSnapshot): string {
           `状态：${progress.status === 'passed' ? '目标达成' : progress.status === 'review' ? '待复习' : '积累中'}；另有 ${history.length - valid.length} 条已删除记录，不参与上述统计。`, '',
           '题目元数据（固定编号、UUID、展示编号、参考链接、分类、星标、排序、归档及版本）：', json(metadata), '', '逐次练习记录（完整保留序号、UUID、时间、学习日、评级、备注和删除标记）：', json(history), '');
       }
+    }
+  }
+  const companies = snapshot.companies ?? [];
+  if (companies.length) {
+    lines.push('## 企业清单', '', '每家公司一份清单。清单里的题有本公司版时用本公司版（自己的要点、参考稿和练习记录），否则用通用回答。本公司版的记录不计入通用回答的进度。', '');
+    const numbers = new Map(snapshot.items.map(item => [item.id, item]));
+    for (const company of companies) {
+      lines.push(`### 企业：${heading(company.name)}${company.archived ? '（已归档）' : ''}`, '', '企业元数据：', json(company), '');
+      for (const row of (snapshot.company_items ?? []).filter(value => value.company_id === company.id).sort((a, b) => a.sort_order - b.sort_order)) {
+        const item = numbers.get(row.item_id), variant = (snapshot.variants ?? []).find(value => value.company_id === company.id && value.item_id === row.item_id);
+        const label = item ? questionCode(item) : row.item_id;
+        if (!variant || variant.archived) { lines.push(`- ${label}：通用回答${row.archived ? '（已移出清单）' : ''}`); continue; }
+        const valid = (attempts.get(`variant:${variant.id}`) ?? []).filter(value => !value.deleted).sort((a, b) => a.sequence - b.sequence);
+        const progress = fluentProgress({ scored_count: scoredFluentCount(valid), current_rating: valid.filter(value => value.rating).at(-1)?.rating ?? null });
+        lines.push(`- ${label}：本公司版${row.archived ? '（已移出清单）' : ''}；共练 ${valid.length} 次；流畅进度 ${progress.score}/${PASS_SCORE}`, '', '本公司版关键词提示：', fenced(variant.outline), '', '本公司版参考稿：', fenced(variant.script), '', '本公司版元数据：', json(variant), '');
+      }
+      lines.push('');
     }
   }
   return lines.join('\n').trimEnd() + '\n';

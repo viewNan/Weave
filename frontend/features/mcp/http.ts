@@ -33,6 +33,7 @@ How to work:
 - Confirmation exception: appending AI-generated drill questions to that dedicated category may immediately follow practice_import(preview=true) with preview=false only when error-free and updated=0; report additions afterwards. Editing or archiving existing questions still requires user confirmation.
 - Nothing can be deleted. To remove something, archive it (archived=true); archiving can always be undone with archived=false. Archiving a category hides its questions too (group_archived in results) without changing each question. Attempts are hidden instead of deleted.
 - Overview lists missing_codes for templates and plans whose codes no longer lead to a visible question; mention them to the user.
+- Companies: each company has one practice list (practice_companies). A row uses the company's own version of the answer or the shared one; pass company to practice_get_question and practice_record when practising for that company, so the attempt counts for the right version.
 - Never invent personal experiences, research results or practice that did not happen. Confirm with the user before changing many questions, archiving, or overwriting model answers.
 - Reply to the user in the language they use.`;
 

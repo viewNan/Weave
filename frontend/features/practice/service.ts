@@ -1,5 +1,6 @@
-import { addDays, planDay, scoredFluentCount, storedCodeList, type PracticeInterview, type PracticePlan, DEFAULT_DAILY_GOAL, identifier, MAX_SCRIPT, normalized, PracticeError, rating, referenceUrl, revision, studyDay, text, type Attempt, type Dashboard, type ImportChange, type ImportRecord, type PracticeGroup, type PracticeItem, type PracticeSet, type PracticeTemplate, type Undo } from './domain.ts';
+import { addDays, planDay, resolveCodeList, scoredFluentCount, storedCodeList, type PracticeInterview, type PracticePlan, DEFAULT_DAILY_GOAL, identifier, MAX_SCRIPT, normalized, PracticeError, rating, referenceUrl, revision, studyDay, text, type Attempt, type Dashboard, type ImportChange, type ImportRecord, type PracticeGroup, type PracticeItem, type PracticeSet, type PracticeTemplate, type Undo } from './domain.ts';
 import { parseImport } from './import-format.ts';
+import { CompanyPractice } from './companies.ts';
 import { planImport } from './import-plan.ts';
 import type { PracticeExportSnapshot } from './export.ts';
 
@@ -27,13 +28,24 @@ function chunks(rows: unknown[], limit = 400_000) {
 export class PracticeService {
   db: PracticeDatabase;
   clock: () => Date;
-  constructor(db: PracticeDatabase, clock = () => new Date()) { this.db = db; this.clock = clock; }
+  companies: CompanyPractice;
+  constructor(db: PracticeDatabase, clock = () => new Date()) { this.db = db; this.clock = clock; this.companies = new CompanyPractice(db, clock); }
   private sql(query: string, ...values: unknown[]) { return this.db.prepare(query).bind(...values); }
   /** Every question's own code and Q-number, for turning saved code lists into Q-numbers. */
   private async codeRefs() {
     return (await this.sql(`SELECT i.code,n.number question_number,(i.archived OR g.archived) hidden FROM practice_items i
       JOIN practice_groups g ON g.id=i.group_id JOIN practice_question_numbers n ON n.item_id=i.id`).all<{ code: string; question_number: number; hidden: number }>()).results
       .map(row => ({ ...row, hidden: !!row.hidden }));
+  }
+  private async codeRefsWithIds() {
+    return (await this.sql(`SELECT i.id,i.code,n.number question_number,(i.archived OR g.archived) hidden FROM practice_items i
+      JOIN practice_groups g ON g.id=i.group_id JOIN practice_question_numbers n ON n.item_id=i.id`).all<{ id: string; code: string; question_number: number; hidden: number }>()).results
+      .map(row => ({ ...row, hidden: !!row.hidden }));
+  }
+  private async companyById(id: string) {
+    const company = await this.sql('SELECT * FROM practice_companies WHERE id=?', id).first<{ id: string; name: string }>();
+    if (!company) throw new PracticeError('找不到企业。', 404);
+    return company;
   }
   private async storedList(source: string) { return source.trim() ? storedCodeList(source, await this.codeRefs()) : source; }
   /** One-time conversion of lists saved before Q-numbers were stored; the setting marks it done. */
@@ -51,6 +63,8 @@ export class PracticeService {
   }
   async dashboard(requested?: string | string[]): Promise<Dashboard> {
     await this.convertSavedLists();
+    await this.companies.convertInterviews();
+    const companySetId = await this.companies.companySet(false);
     const sets = (await this.sql('SELECT * FROM practice_sets ORDER BY created_at,id').all<PracticeSet>()).results;
     const wanted = [...new Set((Array.isArray(requested) ? requested : [requested]).filter((id): id is string => !!id))];
     if (wanted.some(id => !sets.some(set => set.id === id))) throw new PracticeError('找不到练习集。', 404);
@@ -63,23 +77,23 @@ export class PracticeService {
     const items = (await this.sql(`SELECT i.*,n.number question_number,
       COALESCE(c.total_count,0) total_count,COALESCE(c.fluent_count,0) fluent_count,
       COALESCE(c.shaky_count,0) shaky_count,COALESCE(c.unknown_count,0) unknown_count,
-      (SELECT COUNT(*) FROM practice_attempts a WHERE a.item_id=i.id AND a.study_day=? AND a.deleted=0) today_count,
-      (SELECT a.id FROM practice_attempts a WHERE a.item_id=i.id AND a.study_day=? AND a.deleted=0 ORDER BY a.sequence DESC LIMIT 1) latest_id,
-      (SELECT a.rating FROM practice_attempts a WHERE a.item_id=i.id AND a.study_day=? AND a.deleted=0 ORDER BY a.sequence DESC LIMIT 1) latest_rating,
-      (SELECT a.rating FROM practice_attempts a WHERE a.item_id=i.id AND a.deleted=0 AND a.rating IS NOT NULL ORDER BY a.sequence DESC LIMIT 1) current_rating,
-      (SELECT a.created_at FROM practice_attempts a WHERE a.item_id=i.id AND a.deleted=0 AND a.rating IS NOT NULL ORDER BY a.sequence DESC LIMIT 1) last_rated_at
+      (SELECT COUNT(*) FROM practice_attempts a WHERE a.item_id=i.id AND a.variant_id IS NULL AND a.study_day=? AND a.deleted=0) today_count,
+      (SELECT a.id FROM practice_attempts a WHERE a.item_id=i.id AND a.variant_id IS NULL AND a.study_day=? AND a.deleted=0 ORDER BY a.sequence DESC LIMIT 1) latest_id,
+      (SELECT a.rating FROM practice_attempts a WHERE a.item_id=i.id AND a.variant_id IS NULL AND a.study_day=? AND a.deleted=0 ORDER BY a.sequence DESC LIMIT 1) latest_rating,
+      (SELECT a.rating FROM practice_attempts a WHERE a.item_id=i.id AND a.variant_id IS NULL AND a.deleted=0 AND a.rating IS NOT NULL ORDER BY a.sequence DESC LIMIT 1) current_rating,
+      (SELECT a.created_at FROM practice_attempts a WHERE a.item_id=i.id AND a.variant_id IS NULL AND a.deleted=0 AND a.rating IS NOT NULL ORDER BY a.sequence DESC LIMIT 1) last_rated_at
       FROM practice_items i JOIN practice_groups g ON g.id=i.group_id
       JOIN practice_question_numbers n ON n.item_id=i.id
       LEFT JOIN (SELECT item_id,COUNT(*) total_count,
         SUM(CASE WHEN rating='fluent' THEN 1 ELSE 0 END) fluent_count,
         SUM(CASE WHEN rating='shaky' THEN 1 ELSE 0 END) shaky_count,
         SUM(CASE WHEN rating='unknown' THEN 1 ELSE 0 END) unknown_count
-        FROM practice_attempts WHERE deleted=0 GROUP BY item_id) c ON c.item_id=i.id
+        FROM practice_attempts WHERE deleted=0 AND variant_id IS NULL GROUP BY item_id) c ON c.item_id=i.id
       WHERE g.set_id IN (SELECT value FROM json_each(?)) ORDER BY i.sort_order,i.id`, day, day, day, selection).all<Omit<PracticeItem, 'scored_count'>>()).results
       .map(item => ({ ...item, scored_count: 0 }));
     // Scoring depends on the gap since the last scoring answer, so it is counted here rather than in SQL.
     const fluent = (await this.sql(`SELECT a.item_id,a.rating,a.created_at,a.deleted FROM practice_attempts a JOIN practice_items i ON i.id=a.item_id
-      JOIN practice_groups g ON g.id=i.group_id WHERE a.deleted=0 AND a.rating='fluent' AND g.set_id IN (SELECT value FROM json_each(?)) ORDER BY a.item_id,a.sequence`, selection)
+      JOIN practice_groups g ON g.id=i.group_id WHERE a.deleted=0 AND a.variant_id IS NULL AND a.rating='fluent' AND g.set_id IN (SELECT value FROM json_each(?)) ORDER BY a.item_id,a.sequence`, selection)
       .all<Pick<Attempt, 'item_id' | 'rating' | 'created_at' | 'deleted'>>()).results;
     const byItem = Map.groupBy(fluent, attempt => attempt.item_id);
     for (const item of items) item.scored_count = scoredFluentCount(byItem.get(item.id) ?? []);
@@ -88,11 +102,13 @@ export class PracticeService {
     const interviews = (await this.sql('SELECT * FROM practice_interviews ORDER BY day,created_at,id').all<PracticeInterview>()).results;
     // Finished plans stay visible for a month; open ones stay until done or archived.
     const plans = (await this.sql('SELECT * FROM practice_plans WHERE archived=0 AND (done=0 OR day>=?) ORDER BY day,created_at,id', addDays(day, -30)).all<PracticePlan>()).results;
-    return { interviews, plans, templates, sets, setId, setIds, groups, items, day, dailyGoal: Number(goal?.value) || DEFAULT_DAILY_GOAL };
+    const companies = await this.companies.companies(), companyItems = await this.companies.rows(day);
+    return { companies, companyItems, companySetId, interviews, plans, templates, sets, setId, setIds, groups, items, day, dailyGoal: Number(goal?.value) || DEFAULT_DAILY_GOAL };
   }
-  async history(itemId: string) {
+  /** Attempts of one answer: the shared answer, or a company's variant when `variantId` is given. */
+  async history(itemId: string, variantId: string | null = null) {
     await this.item(itemId);
-    return (await this.sql('SELECT * FROM practice_attempts WHERE item_id=? ORDER BY sequence DESC', itemId).all<Attempt>()).results;
+    return (await this.sql('SELECT * FROM practice_attempts WHERE item_id=? AND variant_id IS ? ORDER BY sequence DESC', itemId, variantId).all<Attempt>()).results;
   }
   async exportSnapshot(setIds?: string | string[]): Promise<PracticeExportSnapshot> {
     const selected = setIds === undefined ? null : Array.isArray(setIds) ? setIds : [setIds];
@@ -106,21 +122,29 @@ export class PracticeService {
       (SELECT json_group_array(json_object('id',id,'question_number',question_number,'group_id',group_id,'prompt',prompt,'prompt_key',prompt_key,'outline',outline,'question_type',question_type,'code',code,'script',script,'reference_url',reference_url,'sort_order',sort_order,'starred',starred,'archived',archived,'revision',revision))
         FROM (SELECT i.*,n.number question_number FROM practice_items i JOIN practice_question_numbers n ON n.item_id=i.id
           JOIN practice_groups g ON g.id=i.group_id WHERE (? IS NULL OR g.set_id IN (SELECT value FROM json_each(?))) ORDER BY n.number)) items_json,
-      (SELECT json_group_array(json_object('id',id,'sequence',sequence,'item_id',item_id,'rating',rating,'note',note,'study_day',study_day,'created_at',created_at,'deleted',deleted))
+      (SELECT json_group_array(json_object('id',id,'sequence',sequence,'item_id',item_id,'variant_id',variant_id,'rating',rating,'note',note,'study_day',study_day,'created_at',created_at,'deleted',deleted))
         FROM (SELECT a.* FROM practice_attempts a JOIN practice_items i ON i.id=a.item_id
           JOIN practice_groups g ON g.id=i.group_id WHERE (? IS NULL OR g.set_id IN (SELECT value FROM json_each(?))) ORDER BY a.sequence)) attempts_json,
+      (SELECT json_group_array(json_object('id',id,'name',name,'note',note,'archived',archived,'created_at',created_at)) FROM (SELECT * FROM practice_companies ORDER BY created_at,id)) companies_json,
+      (SELECT json_group_array(json_object('company_id',company_id,'item_id',item_id,'sort_order',sort_order,'archived',archived)) FROM (SELECT * FROM practice_company_items ORDER BY company_id,sort_order)) company_items_json,
+      (SELECT json_group_array(json_object('id',id,'company_id',company_id,'item_id',item_id,'outline',outline,'script',script,'archived',archived,'revision',revision)) FROM (SELECT * FROM practice_variants ORDER BY created_at,id)) variants_json,
       COALESCE((SELECT seq FROM sqlite_sequence WHERE name='practice_question_numbers'),0) numbering_last_allocated`,
-      scope, scope, scope, scope, scope, scope, scope, scope).first<{ sets_json: string; groups_json: string; items_json: string; attempts_json: string; numbering_last_allocated: number }>();
+      scope, scope, scope, scope, scope, scope, scope, scope).first<{ sets_json: string; groups_json: string; items_json: string; attempts_json: string; companies_json: string; company_items_json: string; variants_json: string; numbering_last_allocated: number }>();
     if (!row) throw new PracticeError('数据服务暂不可用，请稍后重试。', 503);
     const sets = JSON.parse(row.sets_json);
     if (selected && sets.length !== new Set(selected).size) throw new PracticeError('找不到练习集。', 404);
     return { schema_version: 1, exported_at: this.clock().toISOString(), scope: selected ? 'current' : 'all', timezone: 'Asia/Tokyo', study_day_boundary: '04:00',
-      numbering_last_allocated: row.numbering_last_allocated, sets, groups: JSON.parse(row.groups_json), items: JSON.parse(row.items_json), attempts: JSON.parse(row.attempts_json) };
+      numbering_last_allocated: row.numbering_last_allocated, sets, groups: JSON.parse(row.groups_json), items: JSON.parse(row.items_json), attempts: JSON.parse(row.attempts_json),
+      companies: JSON.parse(row.companies_json), company_items: JSON.parse(row.company_items_json), variants: JSON.parse(row.variants_json) };
   }
-  async evaluationItem(id: string) {
+  /** The question as AI feedback should judge it: with a company's own outline and script when `variantId` is given. */
+  async evaluationItem(id: string, variantId: string | null = null) {
     const item = await this.sql('SELECT * FROM practice_items WHERE id=?', id).first<PracticeItem>();
     if (!item) throw new PracticeError('找不到该题目。', 404);
-    return item;
+    if (!variantId) return item;
+    const variant = await this.companies.variant(variantId);
+    if (variant.item_id !== id) throw new PracticeError('找不到本公司版。', 404);
+    return { ...item, outline: variant.outline, script: variant.script };
   }
   private async item(id: string) {
     const item = await this.sql('SELECT * FROM practice_items WHERE id=?', id).first<PracticeItem>();
@@ -153,20 +177,28 @@ export class PracticeService {
     if (!result.meta.changes) throw new PracticeError('找不到模板。', 404);
     return { id };
   }
+  /** An interview is a date on a company's schedule. A company name that is new creates the company; codes given with
+   *  the interview (older clients and the MCP tools) are kept and also join that company's list. */
   async saveInterview(input: Input) {
     const id = identifier(input.id), now = this.clock().toISOString();
     if (input.mode === 'create' || input.mode === 'update') {
-      const fields = [text(input.company, 100), text(input.stage ?? '', 100, false), planDay(input.day), await this.storedList(text(input.source ?? '', 10000, false)), text(input.note ?? '', 2000, false)];
+      const company = input.companyId ? await this.companyById(identifier(input.companyId)) : await this.companies.ensureCompany(normalized(text(input.company, 100)));
+      // The form no longer edits codes, so an update without them keeps the saved ones.
+      const kept = input.source === undefined && input.mode === 'update' ? (await this.sql('SELECT source FROM practice_interviews WHERE id=?', id).first<{ source: string }>())?.source ?? '' : null;
+      const source = kept ?? await this.storedList(text(input.source ?? '', 10000, false));
+      const fields = [company.name, company.id, text(input.stage ?? '', 100, false), planDay(input.day), source, text(input.note ?? '', 2000, false)];
       if (input.mode === 'create') {
         // The client's creation ID makes a retried create safe.
-        await this.sql('INSERT INTO practice_interviews (id,company,stage,day,source,note,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING', id, ...fields, now, now).run();
-        const saved = await this.sql('SELECT company,stage,day,source,note FROM practice_interviews WHERE id=?', id).first<Record<string, string>>();
+        await this.sql('INSERT INTO practice_interviews (id,company,company_id,stage,day,source,note,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING', id, ...fields, now, now).run();
+        const saved = await this.sql('SELECT company,company_id,stage,day,source,note FROM practice_interviews WHERE id=?', id).first<Record<string, string>>();
         if (!saved || Object.values(saved).join('\0') !== fields.join('\0')) throw conflict();
-        return { id };
+      } else {
+        const result = await this.sql('UPDATE practice_interviews SET company=?,company_id=?,stage=?,day=?,source=?,note=?,updated_at=? WHERE id=?', ...fields, now, id).run();
+        if (!result.meta.changes) throw new PracticeError('找不到面试。', 404);
       }
-      const result = await this.sql('UPDATE practice_interviews SET company=?,stage=?,day=?,source=?,note=?,updated_at=? WHERE id=?', ...fields, now, id).run();
-      if (!result.meta.changes) throw new PracticeError('找不到面试。', 404);
-      return { id };
+      const listed = source.trim() ? resolveCodeList(source, await this.codeRefsWithIds()).matched.map(row => row.id) : [];
+      if (listed.length) await this.companies.addItems(company.id, listed, false);
+      return { id, companyId: company.id };
     }
     if (input.mode !== 'archive' && input.mode !== 'restore') throw new PracticeError('未知操作。');
     const result = await this.sql('UPDATE practice_interviews SET archived=?,updated_at=? WHERE id=?', input.mode === 'archive' ? 1 : 0, now, id).run();
@@ -337,11 +369,12 @@ export class PracticeService {
     if (!['check', 'rate', 'again'].includes(String(input.mode))) throw new PracticeError('未知操作。');
     const targetRating = input.mode === 'rate' ? rating(input.rating) : null;
     // Retrying a creation always refers to the original row, even after later attempts.
-    const retried = await this.sql('SELECT item_id FROM practice_attempts WHERE id=?', id).first<{ item_id: string }>();
-    if (retried) { if (retried.item_id !== itemId) throw conflict(); return {}; }
+    const variantId = input.variantId ? identifier(input.variantId) : null;
+    const retried = await this.sql('SELECT item_id,variant_id FROM practice_attempts WHERE id=?', id).first<{ item_id: string; variant_id: string | null }>();
+    if (retried) { if (retried.item_id !== itemId || retried.variant_id !== variantId) throw conflict(); return {}; }
     const item = await this.item(itemId);
-    if (item.archived || (await this.group(item.group_id)).archived) throw new PracticeError('请先恢复已归档题目或分类。');
-    const latest = await this.sql('SELECT * FROM practice_attempts WHERE item_id=? AND study_day=? AND deleted=0 ORDER BY sequence DESC LIMIT 1', itemId, day).first<Attempt>();
+    await this.companies.checkPractice(itemId, variantId, !!item.archived || !!(await this.group(item.group_id)).archived);
+    const latest = await this.sql('SELECT * FROM practice_attempts WHERE item_id=? AND variant_id IS ? AND study_day=? AND deleted=0 ORDER BY sequence DESC LIMIT 1', itemId, variantId, day).first<Attempt>();
     if (input.mode === 'check' && latest) return {};
     if (item.revision !== expected) throw conflict();
     if (input.mode === 'rate' && latest) {
@@ -349,24 +382,25 @@ export class PracticeService {
       await this.commit(itemId, expected, [this.sql('UPDATE practice_attempts SET rating=? WHERE id=? AND (SELECT revision FROM practice_items WHERE id=?)=?', targetRating, latest.id, itemId, expected)]);
       return { undo: { itemId, attemptId: latest.id, rating: latest.rating, revision: expected + 1 } };
     }
-    await this.commit(itemId, expected, [this.sql(`INSERT INTO practice_attempts (id,item_id,rating,study_day,created_at)
-      SELECT ?,?,?,?,? WHERE (SELECT revision FROM practice_items WHERE id=?)=?`, id, itemId, targetRating, day, now.toISOString(), itemId, expected)]);
+    await this.commit(itemId, expected, [this.sql(`INSERT INTO practice_attempts (id,item_id,variant_id,rating,study_day,created_at)
+      SELECT ?,?,?,?,?,? WHERE (SELECT revision FROM practice_items WHERE id=?)=?`, id, itemId, variantId, targetRating, day, now.toISOString(), itemId, expected)]);
     return { undo: { itemId, attemptId: id, deleted: 1, revision: expected + 1 } };
   }
   async practice(input: Input) {
     const itemId = identifier(input.itemId), expected = revision(input.revision), id = identifier(input.id), now = this.clock(), day = studyDay(now);
     const value = rating(input.rating), note = text(input.note ?? '', 20_000, false);
     if (input.day !== day) throw new PracticeError('已过凌晨 4 点，请刷新后重新操作。', 409);
+    const variantId = input.variantId ? identifier(input.variantId) : null;
     const current = await this.sql('SELECT * FROM practice_attempts WHERE id=?', id).first<Attempt>();
-    if (current && current.item_id !== itemId) throw conflict();
+    if (current && (current.item_id !== itemId || (current.variant_id ?? null) !== variantId)) throw conflict();
     if (current && current.rating === value && current.note === note && !current.deleted) return {};
     const item = await this.item(itemId);
-    if (item.archived || (await this.group(item.group_id)).archived) throw new PracticeError('请先恢复已归档题目或分类。');
+    await this.companies.checkPractice(itemId, variantId, !!item.archived || !!(await this.group(item.group_id)).archived);
     if (item.revision !== expected) throw conflict();
     await this.commit(itemId, expected, [current
       ? this.sql('UPDATE practice_attempts SET rating=?,note=?,deleted=0 WHERE id=? AND (SELECT revision FROM practice_items WHERE id=?)=?', value, note, id, itemId, expected)
-      : this.sql(`INSERT INTO practice_attempts (id,item_id,rating,note,study_day,created_at)
-          SELECT ?,?,?,?,?,? WHERE (SELECT revision FROM practice_items WHERE id=?)=?`, id, itemId, value, note, day, now.toISOString(), itemId, expected)]);
+      : this.sql(`INSERT INTO practice_attempts (id,item_id,variant_id,rating,note,study_day,created_at)
+          SELECT ?,?,?,?,?,?,? WHERE (SELECT revision FROM practice_items WHERE id=?)=?`, id, itemId, variantId, value, note, day, now.toISOString(), itemId, expected)]);
     return {};
   }
   async changeAttempt(input: Input): Promise<{ undo: Undo }> {
@@ -379,6 +413,13 @@ export class PracticeService {
     const deleted = input.deleted === undefined ? current.deleted : input.deleted;
     await this.commit(itemId, expected, [this.sql('UPDATE practice_attempts SET rating=?,note=?,deleted=? WHERE id=? AND item_id=? AND (SELECT revision FROM practice_items WHERE id=?)=?', nextRating, note, deleted, id, itemId, itemId, expected)]);
     return { undo: { itemId, attemptId: id, rating: current.rating, note: current.note, deleted: current.deleted, revision: expected + 1 } };
+  }
+  /** A question only this company asks: it goes into the company's own category and onto its list. */
+  async companyQuestion(input: Input) {
+    const companyId = identifier(input.companyId), groupId = await this.companies.ownGroup(companyId);
+    const { id } = await this.saveItem({ ...input, id: undefined, groupId });
+    await this.companies.addItems(companyId, [id]);
+    return { id, companyId };
   }
   async execute(input: Input) {
     switch (input.action) {
@@ -394,6 +435,11 @@ export class PracticeService {
       case 'practice': return this.practice(input);
       case 'bulk': return this.bulk(input);
       case 'goal': return this.saveGoal(input);
+      case 'company': return this.companies.saveCompany(input);
+      case 'company_items': return this.companies.saveCompanyItems(input);
+      case 'variant': return this.companies.saveVariant(input);
+      case 'convert_template': return this.companies.convertTemplate(input);
+      case 'company_question': return this.companyQuestion(input);
       default: throw new PracticeError('未知操作。');
     }
   }

@@ -37,7 +37,7 @@ export async function GET(request: Request) {
     const importId = url.searchParams.get('importId');
     if (importId !== null) return Response.json({ changes: await current.importChanges(identifier(importId)) }, { headers });
     if (url.searchParams.has('imports')) return Response.json({ imports: await current.imports() }, { headers });
-    return Response.json(itemId ? { attempts: await current.history(itemId) } : await current.dashboard(selection(url)), { headers });
+    return Response.json(itemId ? { attempts: await current.history(itemId, url.searchParams.get('variantId')) } : await current.dashboard(selection(url)), { headers });
   } catch (error) { return failure(error); }
 }
 export async function POST(request: Request) {
