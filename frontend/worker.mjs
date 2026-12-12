@@ -17,8 +17,8 @@ export { BucketCachePurge } from './.open-next/.build/durable-objects/bucket-cac
 export default {
   async fetch(request, env, ctx) {
     if (isDemoWorker(env)) {
-      // Company demo: an access code replaces Cloudflare Access, and MCP, push and AI routes stay closed.
-      const rejection = await demoGate(request, env);
+      // Company demo: public, no sign-in. MCP, push and AI routes stay closed.
+      const rejection = demoGate(request);
       if (rejection) return rejection;
       if (!env.PUSH_SUBSCRIPTIONS_DB || !await ensureDemoDatabase(env.PUSH_SUBSCRIPTIONS_DB)) {
         return new Response('This Worker is in demo mode, but its database is not the demo database.', { status: 503, headers: { 'Cache-Control': 'no-store' } });
