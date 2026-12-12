@@ -15,9 +15,9 @@ Weave is an experimental project for my own use. I'm using it to explore the thi
 The planet has eight regions with low-poly terrain and geometric landmarks. Each region stands for progress in an important part of life: the bigger the territory and the more trees, the further along it is.
 The plan is for each skill I unlock to expand the territory and grow more trees, so I can see my knowledge map expand.
 
-[![Personal Planet homepage: the globe rotates while the navigation and menus stay in place](docs/images/personal-planet-homepage.gif)](docs/images/personal-planet-homepage.gif)
+[![Personal Planet homepage: the globe rotates, picking Living dives into its island, and the island links light up](docs/images/personal-planet-homepage.gif)](docs/images/personal-planet-homepage.gif)
 
-For now, the planet is mainly for visual exploration. Full navigation from regions to their content isn't connected yet.
+Pick a region in the index and the globe turns to it; choose Enter and the camera dives into that region's island. Buildings and links on the island lead to their pages: the Living island links to the Morning Brief and recipes, and the Growth island to interview practice and Activity Roulette. Regions with nothing in them yet are marked as uncharted.
 
 ## Activity Roulette
 

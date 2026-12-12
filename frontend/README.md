@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open http://127.0.0.1:3000. Drag to rotate; hover a continent or focus a region button to inspect. Pause and reset controls are below the globe. Reduced-motion preference disables automatic rotation. Region buttons inspect only; content routes are not connected.
+Open http://127.0.0.1:3000. Drag to rotate; hover a continent or focus a region button to inspect. Pause and reset controls are below the globe. Reduced-motion preference disables automatic rotation. Choosing a region turns the globe to it; Enter (or clicking its island) dives into a close-up island whose buildings and links go to the pages listed in `destinations` in `lib/world.ts`.
 
 ```sh
 npm run typecheck
