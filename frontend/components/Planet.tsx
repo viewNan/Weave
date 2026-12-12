@@ -8,6 +8,7 @@ import { regions, landmasses, focusDirection, type Landmass, type Region } from 
 import { orientation } from '../lib/terrain';
 import { landDesign, globeFrame, globeRadius, coastOf, oceanGeometry, sunDirection } from '../lib/islands';
 import { GlobeIsland } from './Island';
+import { useLanguage } from '../shared/i18n/LanguageProvider';
 
 // A press that moved further than this many pixels was a drag, not a click.
 const clicked = (e: ThreeEvent<MouseEvent>) => e.delta < 6;
@@ -71,10 +72,16 @@ const ocean = oceanGeometry();
 // The first view looks at the day side between Living and the Spark Islands, with night coming in over Research on the right.
 const openingView = new THREE.Vector3(-.92, .25, .03).setLength(10.17).toArray();
 
+/** Class boundaries cannot use hooks, so the translated fallback text lives in its own component. */
+function SceneFallback({ lines }: { lines: string[] }) {
+  const { t } = useLanguage();
+  return <div className="scene-fallback">{lines.map((line, i) => <span key={line}>{i ? <br /> : null}{t(line)}</span>)}</div>;
+}
+
 class SceneBoundary extends Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? <div className="scene-fallback">Your world needs WebGL to come alive.<br />Try a browser with hardware acceleration enabled.</div> : this.props.children; }
+  render() { return this.state.failed ? <SceneFallback lines={["你的世界需要 WebGL 才能动起来。", "请换用已开启硬件加速的浏览器。"]} /> : this.props.children; }
 }
 
 /**
@@ -188,7 +195,7 @@ export default function Planet({ paused, active, selected, dive = false, hidden 
   return <>
     <div className="planet-sky" aria-hidden="true"><div ref={shade} className="planet-nightside" /><div ref={glow} className="planet-sunlit" /></div>
     <div className={`planet-canvas ${active ? 'is-hovered' : ''}`} onPointerEnter={() => setInside(true)} onPointerLeave={() => { setInside(false); onHover(null); restAfterInteraction(); }}>
-      <SceneBoundary><Canvas frameloop={hidden ? 'never' : 'always'} onPointerMissed={() => onSelect(null)} dpr={[1, 1.5]} camera={{ position: openingView, fov: 42 }} fallback={<div className="scene-fallback">3D is unavailable in this browser.</div>}>
+      <SceneBoundary><Canvas frameloop={hidden ? 'never' : 'always'} onPointerMissed={() => onSelect(null)} dpr={[1, 1.5]} camera={{ position: openingView, fov: 42 }} fallback={<SceneFallback lines={["此浏览器无法显示 3D。"]} />}>
         <ViewLights />
         <Daylight glow={glow} shade={shade} />
         <group rotation={[0, 0, -.12]}>

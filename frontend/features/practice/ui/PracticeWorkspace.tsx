@@ -186,7 +186,7 @@ export default function PracticeWorkspace() {
   const visible = filterItems(listContent, selectedCategory, status, search);
   const picked = visible.filter(item => selected?.has(item.id));
   const detailItem: PracticeItem | undefined = detailCompany ? data?.companyItems.find(row => row.company_id === detailCompany && row.id === detailId) : data?.items.find(item => item.id === detailId);
-  const aiInstructions = `${language === 'zh-CN' ? importInstructions : importInstructionsEnglish}\n${t('列表编号支持 A01、S1-01 和深挖 SA01、sf3、SA01-2；深挖按第二个字母归类（SA 属于 A），S1-01 仍属于 S。未声明字母时优先匹配目标集的 A. 等前缀分类，否则按已有常规或深挖编号寻找唯一未归档分类；无法唯一确定会报行号错误。分类先精确匹配，否则去掉两侧开头的 X. 前缀后唯一同名则复用；有歧义请使用完整分类名。忽略表头：对应主干大类、深挖新编号。')}`;
+  const aiInstructions = `${language === 'zh-CN' ? importInstructions : language === 'ja' ? importInstructionsJapanese : importInstructionsEnglish}\n${t('列表编号支持 A01、S1-01 和深挖 SA01、sf3、SA01-2；深挖按第二个字母归类（SA 属于 A），S1-01 仍属于 S。未声明字母时优先匹配目标集的 A. 等前缀分类，否则按已有常规或深挖编号寻找唯一未归档分类；无法唯一确定会报行号错误。分类先精确匹配，否则去掉两侧开头的 X. 前缀后唯一同名则复用；有歧义请使用完整分类名。忽略表头：对应主干大类、深挖新编号。')}`;
   const parsed = useMemo(() => parseImport(source), [source]);
   const importErrors = preview?.errors ?? parsed.errors;
   function editItem(item?: PracticeItem, groupId = selectedCategory || activeGroups[0]?.id || '') {
@@ -474,3 +474,24 @@ When updating, omitted or empty fields keep their stored value.
 If a content line begins with #, Q:, A:, S:, ID:, CODE:, TYPE:, URL:, or three backticks, prefix it with a backslash; importing removes the backslash.
 TYPE: is a question type separate from the category (40 characters max). Suggested values: 经历行动型, 判断选择型, 质询压力型, 观点假设型; free text is allowed. JSON uses question_type. Plain lists are also accepted: code, question, type ending in 型, then hints until the next code or category; four tab-separated columns work too. Declare letter categories with A. Example category.
 Do not add other fields, explanations, or invented personal facts.`;
+
+// Japanese version of the same rules. Field markers and the suggested type values stay as stored, so imports parse the same way.
+const importInstructionsJapanese = `以下の資料を Weave のインポート形式に整理してください。出力はこの形式のテキストだけにしてください：
+# カテゴリ名
+Q: 質問
+ID: Q0001
+CODE: A01
+TYPE: 经历行动型
+URL: https://example.com/doc
+A:
+回答の要点をまとめてここに書きます。段落、空行、箇条書きはそのまま残してください。
+S:
+回答例（話す原稿）をまとめてここに書きます。
+
+区切りには半角記号を使います。カテゴリごとに「#」と半角スペース、質問ごとに「Q:」を置きます。質問は複数行でもかまいません。
+ID:、CODE:、TYPE:、URL: は任意の1行項目で、A: と S: より前に書きます。ID: は既存の質問を更新するときだけ、その固定番号か UUID を書いてください。番号を作り出さないでください。
+A:（要点）と S:（回答例）は任意で、それぞれ単独の行に書き、S: は A: の後に置きます。
+更新時に省略した項目や空の項目は、保存済みの内容がそのまま残ります。
+本文の行が #、Q:、A:、S:、ID:、CODE:、TYPE:、URL:、またはバッククォート3つで始まる場合は、行頭にバックスラッシュを付けてください。インポート時に取り除かれます。
+TYPE: はカテゴリとは別の質問タイプです（40文字以内）。推奨値は 经历行动型、判断选择型、质询压力型、观点假设型 で、自由入力もできます。JSON では question_type を使います。シンプルな一覧も読み込めます：コード、質問、「型」で終わるタイプ、その後に次のコードかカテゴリまでのヒント。タブ区切りの4列でもかまいません。アルファベットのカテゴリは「A. カテゴリ例」のように宣言します。
+ほかの項目や説明は加えず、事実でない個人の経験も作らないでください。`;

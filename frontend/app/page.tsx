@@ -167,7 +167,7 @@ export default function Home() {
         </div>
 
         <div className="planet-colophon">
-          <small className="planet-kicker">PERSONAL PLANET</small>
+          <small className="planet-kicker">{t("PERSONAL PLANET")}</small>
           <h1>{t("织界")}</h1>
           <p>{t("一个由知识、计划和好奇心组成的小世界。")}</p>
           <nav className="planet-index" aria-label={t("世界区域导航")} onPointerLeave={() => setActive(null)}>
