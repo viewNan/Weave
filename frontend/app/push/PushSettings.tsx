@@ -52,7 +52,7 @@ export default function PushSettings() {
     <a href="/">{t("← 返回 Weave")}</a><h1>{t("通知设置")}</h1><p>{t("通知状态：")}<strong>{t(status)}</strong></p>
     {status === 'Unsupported' && <p>{t("此浏览器不支持 Web Push。iPhone 需要 iOS 16.4+，并从主屏幕打开 Weave。")}</p>}
     <p><button className="push-action" onClick={enable} disabled={status === 'Unsupported' || status === 'Enabled'}>{t("开启通知")}</button>{' '}<button className="push-action" onClick={test} disabled={!subscription}>{t("发送测试通知")}</button></p>
-    {providerStatus !== null && <p>Push provider status: <strong>{providerStatus}</strong></p>}
+    {providerStatus !== null && <p>{t("推送服务商状态：{0}", providerStatus)}</p>}
     {message && <p aria-live="polite">{t(message)}</p>}
   </main>;
 }

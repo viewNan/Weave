@@ -7,7 +7,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: demoMode ? 'Weave（デモ環境）' : 'Weave — A world of your own',
   ...(demoMode ? { robots: { index: false, follow: false } } : {}),
-  description: 'A little planet for everything you learn, build, and remember.',
+  description: demoMode ? '学んだこと、つくったもの、覚えておきたいことを集める小さな惑星。' : 'A little planet for everything you learn, build, and remember.',
   appleWebApp: { capable: true, statusBarStyle: 'black-translucent', title: 'Weave' },
 };
 

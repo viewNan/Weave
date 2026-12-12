@@ -60,6 +60,6 @@ export default function BriefSubscribe({ vapidPublicKey }: { vapidPublicKey: str
     </div>
     {status === 'unsupported' && <p className="text-sm text-muted-foreground">{t('此浏览器不支持 Web Push。iPhone 需要 iOS 16.4+，并从主屏幕打开 Weave。')}</p>}
     {status === 'denied' && <p className="text-sm text-muted-foreground">{t('通知权限已被拒绝，请在浏览器或系统设置里允许本站通知。')}</p>}
-    {message && <p className="text-sm text-muted-foreground" aria-live="polite">{message}</p>}
+    {message && <p className="text-sm text-muted-foreground" aria-live="polite">{t(message)}</p>}
   </div>;
 }
