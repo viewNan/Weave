@@ -10,7 +10,7 @@
 
 | Module | What it does | Current status |
 | --- | --- | --- |
-| **Personal Planet** | Eight-region 3D world, drag rotation, hover feedback, pause and reset | Requires WebGL; full region-to-content navigation is not connected |
+| **Personal Planet** | Eight-region 3D world, drag rotation, hover feedback, pause and reset, island close-ups that link to pages | Requires WebGL; regions without destinations are still empty |
 | **Activity Roulette** | Work / study / rest pools, fatigue-aware selection, focus and break timers, pause and history | Browser storage in development; D1 in production |
 | **Knowledge Backend** | Original files and versions, text extraction utilities, chunking, embeddings, hybrid retrieval with source references | Independent Python + PostgreSQL / pgvector service; not connected to the Files UI |
 
