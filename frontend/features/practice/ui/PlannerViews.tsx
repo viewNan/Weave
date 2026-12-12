@@ -9,7 +9,7 @@ import { Input } from '../../../components/ui/input';
 import { TabsList, TabsTrigger } from '../../../components/ui/tabs';
 import { Textarea } from '../../../components/ui/textarea';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { addDays, daysBetween, displayCode, displayCodeList, fluentProgress, parseCodeList, planGroupIds, planItems, studyDay, type Dashboard, type PracticeGroup, type PracticeInterview, type PracticeItem, type PracticePlan, type PracticeTemplate } from '../domain';
+import { addDays, daysBetween, displayCode, fluentProgress, parseCodeList, planGroupIds, planItems, studyDay, type Dashboard, type PracticeGroup, type PracticeInterview, type PracticeCompany, type PracticeItem, type PracticePlan } from '../domain';
 
 type Mutate = (body: Record<string, unknown>) => Promise<unknown>;
 export type PlanPrefill = { groupIds: string[]; source: string };
@@ -26,7 +26,7 @@ const NEAR_DAYS = 7;
 export const aiPrompt = (text: string, items: PracticeItem[]) => `${text}\n\n${items.map(item => `${displayCode(item)} ${item.prompt.replace(/\s+/gu, ' ')}`).join('\n')}`;
 
 export function TodayPanel({ data, items, groups, busy, onStart, onMutate, onPlan, onInterview, onCopy }: {
-  data: Dashboard; items: PracticeItem[]; groups: PracticeGroup[]; busy: boolean; onStart: (items: PracticeItem[]) => void; onMutate: Mutate;
+  data: Dashboard; items: PracticeItem[]; groups: PracticeGroup[]; busy: boolean; onStart: (items: PracticeItem[], companyId?: string) => void; onMutate: Mutate;
   onPlan: () => void; onInterview: (interview?: PracticeInterview) => void; onCopy: (text: string) => void;
 }) {
   const { t } = useLanguage(), countdown = useCountdown(), today = data.day;
@@ -39,7 +39,9 @@ export function TodayPanel({ data, items, groups, busy, onStart, onMutate, onPla
   const later = [far.length && t('{0} 场面试', far.length), upcoming.length && t('{0} 个计划', upcoming.length)].filter(Boolean).join('、');
   const shownInterviews = more ? [...near, ...far] : near, shownPlans = more ? [...due, ...upcoming] : due;
   // The days-left numeral is the one bold element: it marks a row as an interview without a label.
-  const interviewRow = (interview: PracticeInterview) => { const list = parseCodeList(interview.source, items).matched, days = daysBetween(today, interview.day), urgent = days <= 2;
+  // An interview practises its company's list; an interview saved before company lists existed falls back to its own codes.
+  const interviewRow = (interview: PracticeInterview) => { const list: PracticeItem[] = interview.company_id ? data.companyItems.filter(row => row.company_id === interview.company_id) : parseCodeList(interview.source, items).matched;
+    const days = daysBetween(today, interview.day), urgent = days <= 2;
     const open = list.filter(item => fluentProgress(item).status !== 'passed').length;
     const detail = [interview.stage, list.length ? t('{0} 题未过（共 {1} 题）', open, list.length) : ''].filter(Boolean).join('、');
     return <div key={interview.id} className="flex items-center gap-3 px-3 py-2.5">
@@ -50,7 +52,7 @@ export function TodayPanel({ data, items, groups, busy, onStart, onMutate, onPla
         <span className="block truncate text-sm font-medium">{interview.company}</span>
         {detail && <span className="block truncate text-xs text-muted-foreground">{detail}</span>}
       </button>
-      <Button variant="outline" className="h-9 shrink-0" disabled={busy || !list.length} onClick={() => onStart(list)}><Play size={14}/>{t('冲刺')}</Button>
+      <Button variant="outline" className="h-9 shrink-0" disabled={busy || !list.length} onClick={() => onStart(list.filter(item => fluentProgress(item).status !== 'passed').length ? list.filter(item => fluentProgress(item).status !== 'passed') : list, interview.company_id ?? undefined)}><Play size={14}/>{t('冲刺')}</Button>
     </div>; };
   const planRow = (plan: PracticePlan) => { const list = planItems(plan, items, groups), late = plan.day < today;
     return <div key={plan.id} className="flex items-center gap-3 rounded-md px-3 py-1.5 hover:bg-background">
@@ -165,38 +167,22 @@ function NewPlan({ data, items, groups, busy, prefill, onMutate, onSaved }: {
   </div>;
 }
 
-export function InterviewForm({ interview, items, templates = [], busy, prompt, onMutate, onDone }: {
-  interview?: PracticeInterview; items: PracticeItem[]; templates?: PracticeTemplate[]; busy: boolean; prompt: string; onMutate: Mutate; onDone: () => void;
+export function InterviewForm({ interview, companies, presetCompany, busy, onMutate, onDone }: {
+  interview?: PracticeInterview; companies: PracticeCompany[]; presetCompany?: string; busy: boolean; onMutate: Mutate; onDone: () => void;
 }) {
   const { t } = useLanguage();
-  const [form, setForm] = useState({ company: interview?.company ?? '', stage: interview?.stage ?? '', day: interview?.day ?? '', source: displayCodeList(interview?.source ?? '', items), note: interview?.note ?? '' });
-  const [copied, setCopied] = useState(false);
-  const preview = parseCodeList(form.source, items);
+  // Questions now live on the company's list, so the form only says who, when and which round.
+  const [form, setForm] = useState({ company: interview?.company ?? presetCompany ?? '', stage: interview?.stage ?? '', day: interview?.day ?? '', note: interview?.note ?? '' });
   const set = (key: keyof typeof form) => (event: { target: { value: string } }) => setForm({ ...form, [key]: event.target.value });
-  // A template's codes are appended, skipping lines already in the list.
-  const addTemplate = (id: string) => { const template = templates.find(entry => entry.id === id); if (!template) return;
-    const lines = form.source.split(/\r?\n/u).filter(line => line.trim()), seen = new Set(lines.map(line => line.trim()));
-    setForm({ ...form, source: [...lines, ...displayCodeList(template.source, items).split(/\r?\n/u).filter(line => line.trim() && !seen.has(line.trim()))].join('\n') }); };
-  const activeTemplates = templates.filter(template => !template.archived);
-  // The AI prompt asks for questions for this interview specifically.
-  const interviewPrompt = `${t('这是我即将参加的面试：{0}{1}。请按这场面试最可能问到的内容出题。', form.company || '…', form.stage ? ` / ${form.stage}` : '')}\n\n${prompt}`;
+  const known = companies.filter(company => !company.archived);
   return <form className="space-y-4" onSubmit={async event => { event.preventDefault(); if (await onMutate({ action: 'interview', mode: interview ? 'update' : 'create', id: interview?.id ?? crypto.randomUUID(), ...form })) onDone(); }}>
     <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_9.5rem]">
-      <label className="space-y-1 text-sm"><span>{t('公司')}</span><Input required maxLength={100} value={form.company} onChange={set('company')}/></label>
+      <label className="space-y-1 text-sm"><span>{t('公司')}</span><Input required maxLength={100} list="practice-companies" value={form.company} onChange={set('company')}/>
+        <datalist id="practice-companies">{known.map(company => <option key={company.id} value={company.name}/>)}</datalist></label>
       <label className="space-y-1 text-sm"><span>{t('岗位 / 轮次（可选）')}</span><Input maxLength={100} placeholder={t('例：SE 二次面试')} value={form.stage} onChange={set('stage')}/></label>
       <label className="space-y-1 text-sm"><span>{t('面试日期')}</span><Input type="date" required value={form.day} onChange={set('day')}/></label>
     </div>
-    <div className="space-y-2 text-sm">
-      <div className="flex items-center justify-between gap-2"><label htmlFor="interview-source" className="mr-auto">{t('题号，每行一个')}</label>
-        {activeTemplates.length > 0 && <select aria-label={t('从模板导入')} className="h-9 max-w-40 rounded-md border border-input bg-background px-2 text-xs text-muted-foreground" value="" disabled={busy} onChange={event => addTemplate(event.target.value)}>
-          <option value="">{t('从模板导入')}</option>{activeTemplates.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}</select>}
-        <Button type="button" variant="ghost" className="h-9 px-2 text-xs text-muted-foreground" onClick={() => { void navigator.clipboard.writeText(interviewPrompt).then(() => setCopied(true)).catch(() => {}); }}><Copy size={14}/>{t(copied ? '已复制。' : '复制 Prompt')}</Button></div>
-      <Textarea id="interview-source" className="min-h-32 font-mono text-sm" maxLength={10000} value={form.source} onChange={set('source')} placeholder={'A01\nSA01\nX01'}/>
-      {form.source.trim() && <details open={preview.unmatched.length > 0} className="text-xs"><summary className="cursor-pointer text-muted-foreground">{t('识别到 {0} 道题', preview.matched.length)}{preview.unmatched.length > 0 && <span className="text-destructive"> · {t('未识别 {0} 行', preview.unmatched.length)}</span>}</summary>
-        <ol className="mt-2 max-h-40 list-decimal space-y-1 overflow-y-auto pl-6">{preview.matched.map(item => <li key={item.id} className="break-words"><span className="font-mono text-muted-foreground">{displayCode(item)}</span> {item.prompt}</li>)}</ol>
-        {preview.unmatched.length > 0 && <ul className="mt-1 space-y-1 text-destructive">{preview.unmatched.map((line, index) => <li key={index} className="break-words">{line}</li>)}</ul>}
-      </details>}
-    </div>
+    <p className="text-xs text-muted-foreground">{t('要练的题放在「企业」里这家公司的清单上；新公司会自动建一张空清单。')}</p>
     <label className="block space-y-1 text-sm"><span>{t('备注（可选）')}</span><Textarea className="min-h-16" maxLength={2000} value={form.note} onChange={set('note')}/></label>
     <div className="flex items-center gap-2">
       {interview && <Button type="button" variant="ghost" className="text-xs text-muted-foreground" disabled={busy} onClick={async () => { if (await onMutate({ action: 'interview', mode: 'archive', id: interview.id })) onDone(); }}>{t('归档面试')}</Button>}

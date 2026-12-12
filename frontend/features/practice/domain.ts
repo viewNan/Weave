@@ -46,11 +46,13 @@ export type PracticeCompany = { id: string; name: string; note: string; archived
 /** One row of a company list. Prompt and question fields come from the question; outline, script and progress come from
  *  the company's variant when `variant_id` is set, otherwise from the shared answer. `revision` stays the question's
  *  revision (it guards practice records); `variant_revision` guards edits to the variant. */
-export type CompanyItem = PracticeItem & { company_id: string; variant_id: string | null; variant_revision: number | null;
+export type CompanyItem = PracticeItem & { company_id: string; variant_id: string | null; variant_revision: number | null; group_name: string;
   /** The question or its category is archived; the row still shows and can be practised from the company. */
   hidden: number;
   /** The question sits in this company's own category. */
-  own: number; list_order: number };
+  own: number; list_order: number;
+  /** The shared answer, for comparing while writing the company version. */
+  shared_outline: string; shared_script: string };
 /** `group_ids` is a JSON array of module (category) ids; a plan practises those modules plus its pasted codes. */
 export type PracticePlan = { id: string; day: string; title: string; group_ids: string; source: string; done: number; archived: number; created_at: string; updated_at: string };
 export type Dashboard = { companies: PracticeCompany[]; companyItems: CompanyItem[]; companySetId: string; interviews: PracticeInterview[]; plans: PracticePlan[]; templates: PracticeTemplate[]; sets: PracticeSet[]; setId: string; setIds: string[]; groups: PracticeGroup[]; items: PracticeItem[]; day: string; dailyGoal: number };

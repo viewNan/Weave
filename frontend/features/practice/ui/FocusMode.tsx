@@ -15,12 +15,17 @@ import { ratingColors, ratingIcons, StarButton } from './PracticeViews';
 import { type DrillEvaluation, countdownPresets, finalSecondsWarning, formatDuration, roundTimingStats, remainingMs, speedPresets } from '../drill';
 import { useDrill } from './useDrill';
 
+/** The company version a row practises, if any; shared-answer rows and bank questions have none. */
+const variantOf = (item: PracticeItem) => ('variant_id' in item ? (item as { variant_id: string | null }).variant_id : null) ?? undefined;
+
 /** One card visit. The attempt id is kept so retries and re-ratings correct the same record. */
 type Visit = { id: string; day: string; rating?: Rating; order?: number; note: string };
 type Session = { startedAt: number; round: number; queue: string[]; index: number; visits: Record<string, Visit> };
 
-export default function FocusMode({ initialQueue, items, groups, day, custom = false, shuffle, busy, error, onShuffle, onSave, onStar, onEditSave, strategy, onStrategy, onExit, onSchedule }: {
-  initialQueue: string[]; items: PracticeItem[]; groups: PracticeGroup[]; day: string; custom?: boolean; shuffle: boolean; busy: boolean; error: string;
+export default function FocusMode({ initialQueue, items, groups, day, custom = false, company, shuffle, busy, error, onShuffle, onSave, onStar, onEditSave, strategy, onStrategy, onExit, onSchedule }: {
+  initialQueue: string[]; items: PracticeItem[]; groups: PracticeGroup[]; day: string; custom?: boolean;
+  /** Practising a company list: rows carry variant_id when the company has its own version of the answer. */
+  company?: string; shuffle: boolean; busy: boolean; error: string;
   onShuffle: (value: boolean) => void; onSave: (body: Record<string, unknown>) => Promise<unknown>;
   onStar: (item: PracticeItem) => void; onEditSave: SaveItem; strategy: boolean; onStrategy: (open: boolean) => void; onExit: () => void;
   onSchedule: (prefill: { groupIds: string[]; source: string }) => void;
@@ -58,7 +63,7 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
   async function save(target: PracticeItem, visit: Visit, rating: Rating) {
     // Remember the attempt id before the request so a retry cannot create a second record.
     keep(target.id, visit);
-    const saved = await onSave({ action: 'practice', itemId: target.id, revision: target.revision, day, id: visit.id, rating, note: visit.note });
+    const saved = await onSave({ action: 'practice', itemId: target.id, variantId: variantOf(target), revision: target.revision, day, id: visit.id, rating, note: visit.note });
     if (saved) keep(target.id, { ...visit, rating, order: visit.order ?? Object.values(session.visits).filter(value => value.rating).length });
     return saved;
   }
@@ -79,13 +84,13 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
   }
   const { rated, remaining, counts, weak } = roundSummary(queue, session.visits);
   const { totalSeconds, averageSeconds } = roundTimingStats(((finishedAt ?? Date.now()) - session.startedAt) / 1000, rated.length);
-  const groupName = groups.find(group => group.id === item?.group_id)?.name;
+  const groupName = groups.find(group => group.id === item?.group_id)?.name ?? (item && 'group_name' in item ? String(item.group_name) : undefined);
 
   return <dialog ref={dialog} aria-label={t('专注练习')} onCancel={event => { if (event.target === event.currentTarget) { event.preventDefault(); if (strategy) onStrategy(false); else exit(); } }}
     className="console-root m-0 w-screen max-w-none border-0 p-0 text-foreground" style={{ height: '100dvh', maxHeight: '100dvh', overflowY: 'auto', background: 'hsl(var(--muted))' }}>
     <header className="sticky top-0 z-10 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 border-b bg-background px-3 py-2">
       <Button variant="ghost" className="h-11 px-2" onClick={exit}><ArrowLeft size={16}/>{t('退出')}</Button>
-      <p className="truncate text-center text-sm font-medium">{showingSummary ? t('本轮结算') : <>{groupName} <span className="tabular-nums text-muted-foreground">({session.index + 1} / {queue.length})</span></>}</p>
+      <p className="truncate text-center text-sm font-medium">{showingSummary ? t('本轮结算') : <>{company ? `${company} · ` : ''}{groupName} <span className="tabular-nums text-muted-foreground">({session.index + 1} / {queue.length})</span></>}</p>
       <div className="flex items-center gap-1">
         {!custom && <label className="flex h-11 cursor-pointer items-center gap-2 text-xs"><span>{t(shuffle ? '随机' : '顺序')}</span><Switch checked={shuffle} aria-label={t('随机顺序')} disabled={busy || editing || !!flash || showingSummary} onClick={toggleShuffle}/></label>}
         {!showingSummary && <Button variant="ghost" className="h-11 px-2 text-xs text-muted-foreground" disabled={busy || editing || !!flash} onClick={() => void finish()}>{t('结束练习')}</Button>}
@@ -119,7 +124,7 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
           </div>;
         })()}
       </Card> : item && <>
-        <FocusCard key={`${session.round}-${item.id}`} item={item} onPanelChange={setShowAiPanel} drillStop={drillStop} expanded={expanded} onExpanded={setExpanded} flash={!!flash} busy={busy} editing={editing} fieldEditor={fieldEditor} onEdit={() => setEditing(true)} onEditDone={() => setEditing(false)} timing={timing} visit={session.visits[item.id]}
+        <FocusCard key={`${session.round}-${item.id}`} company={company} item={item} onPanelChange={setShowAiPanel} drillStop={drillStop} expanded={expanded} onExpanded={setExpanded} flash={!!flash} busy={busy} editing={editing} fieldEditor={fieldEditor} onEdit={() => setEditing(true)} onEditDone={() => setEditing(false)} timing={timing} visit={session.visits[item.id]}
           onTiming={() => setTiming(value => !value)} onStar={onStar}
           onNote={async note => {
             const visit = { ...visitFor(item.id), note };
@@ -139,10 +144,10 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
   </dialog>;
 }
 
-function FocusCard({ children, onPanelChange, item, drillStop, expanded, onExpanded, flash, busy, editing, fieldEditor, onEdit, onEditDone, timing, visit, onTiming, onStar, onNote }: {
+function FocusCard({ children, company, onPanelChange, item, drillStop, expanded, onExpanded, flash, busy, editing, fieldEditor, onEdit, onEditDone, timing, visit, onTiming, onStar, onNote }: {
   children?: ReactNode; onPanelChange: (show: boolean) => void;
   drillStop: { current: (() => void) | null }; expanded: boolean; onExpanded: (value: boolean) => void; flash: boolean;
-  item: PracticeItem; busy: boolean; editing: boolean; fieldEditor: FieldEditor; onEdit: () => void; onEditDone: () => void; timing: boolean; visit?: Visit; onTiming: () => void; onStar: (item: PracticeItem) => void; onNote: (note: string) => Promise<boolean>;
+  company?: string; item: PracticeItem; busy: boolean; editing: boolean; fieldEditor: FieldEditor; onEdit: () => void; onEditDone: () => void; timing: boolean; visit?: Visit; onTiming: () => void; onStar: (item: PracticeItem) => void; onNote: (note: string) => Promise<boolean>;
 }) {
   const { t } = useLanguage();
   const [hints, setHints] = useState(0), [noting, setNoting] = useState(false), [note, setNote] = useState(visit?.note ?? ''), [kept, setKept] = useState(false);
@@ -157,7 +162,7 @@ function FocusCard({ children, onPanelChange, item, drillStop, expanded, onExpan
     const controller = new AbortController(); evaluationRequest.current = controller;
     evaluatedBlob.current = blob;
     setEvalState({ status: 'loading', showTranscript: false });
-    const form = new FormData(); form.append('audio', blob, 'recording'); form.append('itemId', item.id);
+    const form = new FormData(); form.append('audio', blob, 'recording'); form.append('itemId', item.id); if (variantOf(item)) form.append('variantId', variantOf(item)!);
     try {
       const response = await fetch('/api/internal/practice/evaluate', { method: 'POST', body: form, signal: controller.signal });
       const body = await response.json();
@@ -189,6 +194,7 @@ function FocusCard({ children, onPanelChange, item, drillStop, expanded, onExpan
     {editing && <div className="space-y-3"><EditableField item={item} field="code" editor={fieldEditor}/><label className="block space-y-1 text-sm"><span>{t('题目分类')}</span><div onBlur={() => { if (!fieldEditor.get('question_type')?.error) void fieldEditor.save('question_type'); }}><TypeInput value={fieldEditor.get('question_type')?.value ?? item.question_type} onChange={value => { fieldEditor.begin(item, 'question_type'); fieldEditor.change('question_type', value); void fieldEditor.save('question_type'); }}/></div></label><FieldError field="question_type" editor={fieldEditor}/><ItemFields item={item} editor={fieldEditor} busy={busy} onDone={onEditDone}/><Button variant="outline" disabled={busy} onClick={async () => { if (await fieldEditor.flush()) onEditDone(); }}>{t('完成编辑')}</Button></div>}
     {!editing && expanded && drill.preferences.blind && <Button variant="outline" className="h-11 w-full font-normal" aria-expanded={drill.revealed} disabled={disabled} onClick={() => drill.setRevealed(value => !value)}>{t(drill.revealed ? '隐藏题目' : '显示题目')}</Button>}
     <h2 hidden={editing || (expanded && drill.preferences.blind && !drill.revealed)} className="whitespace-pre-wrap break-words py-4 text-center text-xl font-semibold leading-9 sm:text-2xl sm:leading-10">{item.prompt}</h2>
+    {company && !editing && <p className="-mt-3 text-center text-xs text-muted-foreground">{variantOf(item) ? t('{0} 版', company) : t('通用回答')}</p>}
     <div className={`rounded-xl border border-border bg-muted/40 ${expanded ? 'p-3 space-y-2.5' : 'px-3 py-1.5'}`}>
       <div className="flex items-center justify-between gap-2">
         <Button variant="ghost" className={`h-8 px-1.5 text-xs ${expanded ? '-ml-1.5 font-medium text-foreground' : 'font-normal text-muted-foreground'}`} aria-expanded={expanded} disabled={disabled} onClick={() => { if (expanded) { drill.stop(); if (drill.preferences.auto) drill.setAuto(false); } onExpanded(!expanded); }}>{t('快反')} {expanded ? '▾' : '▸'}</Button>

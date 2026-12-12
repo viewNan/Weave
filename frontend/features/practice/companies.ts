@@ -50,8 +50,8 @@ export class CompanyPractice {
   /** Every active row of every active company list, with the progress of the answer the row uses. */
   async rows(day: string): Promise<CompanyItem[]> {
     const rows = (await this.sql(`SELECT ci.company_id,ci.sort_order list_order,v.id variant_id,v.revision variant_revision,
-      i.id,i.group_id,i.prompt,COALESCE(v.outline,i.outline) outline,COALESCE(v.script,i.script) script,i.starred,i.archived,
-      i.question_type,i.code,i.reference_url,i.sort_order,i.revision,n.number question_number,
+      i.id,i.group_id,i.prompt,COALESCE(v.outline,i.outline) outline,COALESCE(v.script,i.script) script,i.outline shared_outline,i.script shared_script,i.starred,i.archived,
+      i.question_type,i.code,i.reference_url,i.sort_order,i.revision,n.number question_number,g.name group_name,
       (i.archived OR g.archived) hidden,(g.company_id IS ci.company_id) own,${progressColumns('v.id')}
       FROM practice_company_items ci JOIN practice_companies c ON c.id=ci.company_id
       JOIN practice_items i ON i.id=ci.item_id JOIN practice_groups g ON g.id=i.group_id

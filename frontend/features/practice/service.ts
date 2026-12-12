@@ -183,7 +183,9 @@ export class PracticeService {
     const id = identifier(input.id), now = this.clock().toISOString();
     if (input.mode === 'create' || input.mode === 'update') {
       const company = input.companyId ? await this.companyById(identifier(input.companyId)) : await this.companies.ensureCompany(normalized(text(input.company, 100)));
-      const source = await this.storedList(text(input.source ?? '', 10000, false));
+      // The form no longer edits codes, so an update without them keeps the saved ones.
+      const kept = input.source === undefined && input.mode === 'update' ? (await this.sql('SELECT source FROM practice_interviews WHERE id=?', id).first<{ source: string }>())?.source ?? '' : null;
+      const source = kept ?? await this.storedList(text(input.source ?? '', 10000, false));
       const fields = [company.name, company.id, text(input.stage ?? '', 100, false), planDay(input.day), source, text(input.note ?? '', 2000, false)];
       if (input.mode === 'create') {
         // The client's creation ID makes a retried create safe.

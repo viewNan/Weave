@@ -60,6 +60,8 @@ test('a company list uses the shared answer for general questions and a variant 
   assert.equal(first.id, self.id); assert.equal(first.variant_id, null); assert.equal(first.outline, '通用の要点');
   assert.equal(second.id, motive.id); assert.ok(second.variant_id); assert.equal(second.outline, '', 'a new variant starts empty');
   assert.equal(second.prompt, motive.prompt, 'the prompt always comes from the question');
+  assert.ok(first.group_name && second.group_name, 'rows carry their category name for grouping on the company page');
+  assert.equal(second.shared_outline, motive.outline, 'the shared answer stays visible for comparison');
 });
 
 test('variant practice is scored apart from the shared answer, and switching back keeps its history', async t => {
