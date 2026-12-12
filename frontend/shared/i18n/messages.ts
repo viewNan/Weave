@@ -1118,6 +1118,10 @@ export const messages: Readonly<Record<string, string>> = {
   "推荐必须包含三道菜，未保存。": "Suggestions must include three dishes; nothing was saved.",
   "推荐用时无效，未保存。": "A suggested cooking time was invalid; nothing was saved.",
   "推荐菜品重复，未保存。": "Suggested dishes repeated; nothing was saved.",
+  "网络连接失败，请检查网络或刷新页面后重试。": "Could not reach the server. Check your connection or reload the page, then try again.",
+  "{0}分钟": "{0} min",
+  "{0}小时": "{0}h",
+  "{0}小时{1}分钟": "{0}h {1}m",
 };
 
 const chinese = new Map(Object.entries(messages).map(([zh, en]) => [en, zh]));

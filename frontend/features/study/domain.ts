@@ -20,4 +20,6 @@ export function randomRound(items:StudyItem[],settings:StudySettings,previousId?
 export const remainingSeconds=(endsAt:string|null,now=Date.now())=>endsAt?Math.max(0,Math.ceil((new Date(endsAt).getTime()-now)/1000)):0;
 export const roundRemainingSeconds=(round:Pick<StudyRound,'status'|'pausedRemainingSeconds'|'breakEndsAt'|'focusEndsAt'>,now=Date.now())=>round.status==='paused'?round.pausedRemainingSeconds??0:remainingSeconds(round.status==='resting'?round.breakEndsAt:round.focusEndsAt,now);
 export const elapsedSeconds=(startedAt:string|null,now=Date.now())=>startedAt?Math.max(0,Math.floor((now-new Date(startedAt).getTime())/1000)):0;
+/** Message key and values for t(): whole hours drop the minutes. */
+export const durationMessage=(seconds:number):[string,...number[]]=>{const hours=Math.floor(seconds/3600),minutes=Math.floor(seconds%3600/60);return !hours?['{0}分钟',minutes]:minutes?['{0}小时{1}分钟',hours,minutes]:['{0}小时',hours];};
 export const formatDuration=(seconds:number)=>`${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;

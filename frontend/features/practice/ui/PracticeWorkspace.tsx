@@ -13,6 +13,7 @@ import { Textarea } from '../../../components/ui/textarea';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
 import { filterItems, isDeepDive, listItems, displayCode, displayCodeList, parseCodeList, ratingLabels, studyDay, type Rating, MAX_SCRIPT, nextStudyDayDelay, practiceQueue, type Attempt, type Dashboard, type PracticeInterview, type ImportChange, type PracticeGroup, type PracticeItem, type StatusFilter, type CompanyItem } from '../domain';
 import { exportMarkdown, type PracticeExportSnapshot } from '../export';
+import { unreachable } from '../../../shared/network';
 import { importInstructions, parseImport, type ImportResult } from '../import-format';
 import DetailContent from './DetailContent';
 import FocusMode from './FocusMode';
@@ -33,9 +34,9 @@ const tabs: [Tab, string][] = [['today', '今天'], ['bank', '题库'], ['compan
 const variantOf = (item: PracticeItem) => ('variant_id' in item ? (item as CompanyItem).variant_id : null) ?? undefined;
 const isCompanyRow = (item: PracticeItem): item is CompanyItem => 'company_id' in item;
 async function request<T>(url: string, body?: unknown): Promise<T> {
-  const response = await fetch(url, { cache: 'no-store', ...(body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || '操作失败，请重试。');
+  const response = await fetch(url, { cache: 'no-store', ...(body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }).catch(unreachable);
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) throw new Error(data?.error || '操作失败，请重试。');
   return data;
 }
 const endpoint = '/api/internal/practice';
@@ -125,11 +126,11 @@ export default function PracticeWorkspace() {
     if (modal !== 'export') return;
     let active = true; setExportText(''); setExportSummary(null); setExportLoading(true); setError('');
     void request<PracticeExportSnapshot>(`${endpoint}?export=${exportScope}${exportScope === 'current' ? `&setIds=${(data?.setIds ?? []).map(encodeURIComponent).join(',')}` : ''}`)
-      .then(snapshot => { if (active) { setExportText(exportMarkdown(snapshot)); setExportSummary({ sets: snapshot.sets.length, items: snapshot.items.length, attempts: snapshot.attempts.length }); } })
+      .then(snapshot => { if (active) { setExportText(exportMarkdown(snapshot, language === 'ja' ? 'ja' : 'zh-CN')); setExportSummary({ sets: snapshot.sets.length, items: snapshot.items.length, attempts: snapshot.attempts.length }); } })
       .catch(value => { if (active) setError(value.message); })
       .finally(() => { if (active) setExportLoading(false); });
     return () => { active = false; };
-  }, [modal, exportScope, data?.setIds.join(',')]);
+  }, [modal, exportScope, language, data?.setIds.join(',')]);
 
   async function mutate(body: Record<string, unknown>, options: { setIds?: string[]; close?: boolean; quiet?: boolean; result?: (value: Record<string, unknown>) => void } = {}) {
     if (lock.current) return false;

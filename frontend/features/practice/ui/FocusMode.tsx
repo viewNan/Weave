@@ -8,6 +8,7 @@ import { DropdownMenu, DropdownMenuItem } from '../../../components/ui/dropdown-
 import { Input } from '../../../components/ui/input';
 import { Switch } from '../../../components/ui/switch';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
+import { unreachable } from '../../../shared/network';
 import { displayCode, practiceQueue, ratingLabels, ratings, reorderQueue, roundSummary, type PracticeGroup, type PracticeItem, type Rating } from '../domain';
 import ItemFields, { EditableField, FieldError, TypeInput, useFieldEditor, type FieldEditor, type SaveItem } from './ItemFields';
 import StrategyDrawer from './StrategyDrawer';
@@ -164,9 +165,9 @@ function FocusCard({ children, company, onPanelChange, item, drillStop, expanded
     setEvalState({ status: 'loading', showTranscript: false });
     const form = new FormData(); form.append('audio', blob, 'recording'); form.append('itemId', item.id); if (variantOf(item)) form.append('variantId', variantOf(item)!);
     try {
-      const response = await fetch('/api/internal/practice/evaluate', { method: 'POST', body: form, signal: controller.signal });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || 'AI 点评服务暂不可用，请重试。');
+      const response = await fetch('/api/internal/practice/evaluate', { method: 'POST', body: form, signal: controller.signal }).catch(unreachable);
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !body) throw new Error(body?.error || 'AI 点评服务暂不可用，请重试。');
       if (!controller.signal.aborted) setEvalState({ status: 'done', result: body, showTranscript: false });
     } catch (error) {
       if (!controller.signal.aborted) setEvalState({ status: 'error', error: error instanceof Error ? error.message : 'AI 点评服务暂不可用，请重试。', showTranscript: false });

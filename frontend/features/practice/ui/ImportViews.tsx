@@ -5,6 +5,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
+import { unreachable } from '../../../shared/network';
 import { dateLocale } from '../../../shared/i18n/messages';
 import { questionCode, type ImportChange, type ImportFields, type ImportRecord } from '../domain';
 
@@ -28,8 +29,8 @@ export function ChangeList({ changes }: { changes: ImportChange[] }) {
 }
 
 async function read<T>(url: string): Promise<T> {
-  const response = await fetch(url, { cache: 'no-store' }), data = await response.json();
-  if (!response.ok) throw new Error(data.error || '操作失败，请重试。');
+  const response = await fetch(url, { cache: 'no-store' }).catch(unreachable), data = await response.json().catch(() => null);
+  if (!response.ok || !data) throw new Error(data?.error || '操作失败，请重试。');
   return data;
 }
 

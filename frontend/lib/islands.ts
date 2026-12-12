@@ -372,7 +372,13 @@ function grown(piece: Landmass, region: Region): IslandDesign {
 // Living and Growth are authored by hand; every other region's close-up is its main island grown from the globe.
 const authored: Record<string, () => IslandDesign> = { living, growth };
 const mainPiece = (regionId: string) => landmasses.find(p => p.regionId === regionId && p.main)!;
-export const islandDesigns: Record<string, () => IslandDesign> = Object.fromEntries(regions.map(region => [region.id, authored[region.id] ?? (() => grown(mainPiece(region.id), region))]));
+/** A building whose page this build leaves out stays as scenery: no label, no link. */
+const linked = (region: Region, design: IslandDesign): IslandDesign => ({ ...design, props: design.props.map(prop => {
+  if (!prop.href || region.destinations.some(destination => destination.href === prop.href)) return prop;
+  const { href, ...scenery } = prop;
+  return scenery;
+}) });
+export const islandDesigns: Record<string, () => IslandDesign> = Object.fromEntries(regions.map(region => [region.id, () => linked(region, authored[region.id]?.() ?? grown(mainPiece(region.id), region))]));
 
 /** The island a landmass shows on the globe: a region's main island is its close-up itself. */
 // Built once per landmass: the globe's islands and its sea both read them.
