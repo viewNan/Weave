@@ -97,6 +97,10 @@ Git integration are configured in Cloudflare. The Worker project name is
 `weave-personal-planet`; update it only if that name is unavailable in the
 target Cloudflare account.
 
+The company demo site (separate `weave-demo` Worker and D1 database, Japanese UI,
+access code, daily reset) is deployed with `npm run demo:deploy`; see
+[docs/demo-deploy.zh-CN.md](../docs/demo-deploy.zh-CN.md).
+
 For GitHub auto-deploy, connect `viewNan/Weave`, set the root directory to
 `frontend`, use `npm run cf:build` as the build command, and use
 `npx wrangler deploy` as the deploy command. Cloudflare reads `.nvmrc` during

@@ -43,7 +43,7 @@ export default function AtlasEditor({ mapId }: { mapId: string }) {
   const [map, setMap] = useState<AtlasMap | null>(null);
   const [document, setDocument] = useState<AtlasDocument | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
-  useEffect(() => { editor?.user.updateUserPreferences({ locale: language === 'en' ? 'en' : 'zh-cn' }); }, [editor, language]);
+  useEffect(() => { editor?.user.updateUserPreferences({ locale: language === 'en' ? 'en' : language === 'ja' ? 'ja' : 'zh-cn' }); }, [editor, language]);
   const [nodes, setNodes] = useState<AtlasNode[]>([]);
   const [edges, setEdges] = useState<AtlasEdge[]>([]);
   const [selectedId, setSelectedId] = useState('');

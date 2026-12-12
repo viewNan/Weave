@@ -44,7 +44,7 @@ export function PracticeList({ items, groups, busy, selected, onOpen, onStar, on
           {selected && <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"><Checkbox aria-label={item.prompt} checked={selected.has(item.id)} onChange={() => onOpen(item.id)}/></label>}
           <button type="button" className={`flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${selected ? 'pl-1' : 'pl-4'}`} onClick={() => onOpen(item.id)}>
             <span title={displayCode(item)} className="min-w-[3.5rem] max-w-20 shrink-0 truncate font-mono text-xs text-muted-foreground">{displayCode(item)}</span>
-            <span className="min-w-0 flex-1"><span className="line-clamp-2 break-words text-sm leading-6">{item.prompt}</span>{item.question_type && <span className="block text-xs leading-5 text-muted-foreground">{item.question_type}</span>}</span>
+            <span className="min-w-0 flex-1"><span className="line-clamp-2 break-words text-sm leading-6">{item.prompt}</span>{item.question_type && <span className="block text-xs leading-5 text-muted-foreground">{t(item.question_type)}</span>}</span>
           </button>
           <div className="relative h-11 w-[5.5rem] shrink-0 [@media(hover:hover)_and_(pointer:fine)]:w-[8.5rem]">
             <div aria-hidden={controls} className={`absolute inset-0 flex items-center justify-end gap-3 px-2 transition-opacity duration-150 ${controls ? 'pointer-events-none opacity-0' : 'opacity-100'}`}><ProgressDots item={item}/>{!!item.starred && <Star size={16} className="fill-amber-400 text-amber-500"/>}</div>

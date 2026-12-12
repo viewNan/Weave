@@ -5,6 +5,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
+import { dateLocale } from '../../../shared/i18n/messages';
 import { questionCode, type ImportChange, type ImportFields, type ImportRecord } from '../domain';
 
 const fieldLabels: Record<keyof ImportFields, string> = { question_type: '题目分类', group: '大分类', prompt: '题目', outline: '关键词提示', code: '展示编号 code', script: '参考稿', reference_url: '参考链接' };
@@ -42,7 +43,7 @@ export function ImportHistory({ endpoint }: { endpoint: string }) {
     if (selected) void read<{ changes: ImportChange[] }>(`${endpoint}?importId=${encodeURIComponent(selected.id)}`).then(result => { if (active) setChanges(result.changes); }).catch(value => { if (active) setError(value.message); });
     return () => { active = false; };
   }, [endpoint, selected]);
-  const dateTime = (value: string) => new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : 'zh-CN', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));
+  const dateTime = (value: string) => new Intl.DateTimeFormat(dateLocale(language), { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));
   const summary = (record: ImportRecord) => t('新增 {0} 道 · 更新 {1} 道 · 未变 {2} 道', record.added, record.updated, record.unchanged);
   if (error) return <p role="alert" className="text-sm text-destructive">{t(error)}</p>;
   if (selected) return <>

@@ -54,7 +54,7 @@ export default function StrategyDrawer({ open, onOpenChange }: { open: boolean; 
           <Input aria-label={t('标题')} value={card.title} maxLength={200} onChange={event => edit(index, { title: event.target.value })}/>
           <Textarea className="min-h-24 text-sm" aria-label={t('内容')} value={card.body} maxLength={4000} onChange={event => edit(index, { body: event.target.value })}/>
           <Button variant="ghost" className="h-9 text-xs" onClick={() => { if (window.confirm(t('删除这张速查卡？'))) change(cards.filter((_, position) => position !== index)); }}><Trash2 size={14}/>{t('删除')}</Button>
-        </div> : <div key={index} className="space-y-1 rounded-md border bg-card p-3"><h3 className="text-sm font-medium">{card.title}</h3><p className="whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{card.body}</p></div>)}
+        </div> : <div key={index} className="space-y-1 rounded-md border bg-card p-3"><h3 className="text-sm font-medium">{t(card.title)}</h3><p className="whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{t(card.body)}</p></div>)}
         {editing && <Button variant="outline" className="h-11 w-full" onClick={() => change([...cards, { title: '', body: '' }])}><Plus size={15}/>{t('新增速查卡')}</Button>}
         <p className="text-xs text-muted-foreground">{t('速查卡只保存在这台设备的浏览器中。')}</p>
       </div>

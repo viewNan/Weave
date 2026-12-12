@@ -3,6 +3,7 @@ import { useLanguage } from '../../shared/i18n/LanguageProvider';
 import { ArrowRight, Bell, Dices, FileText, Map, Sun, UtensilsCrossed } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
+import { shownInBuild } from '../../shared/demo';
 
 const items = [
   { href: '/console/morning-brief', title: 'Morning Brief', description: '生成今天的晨报并编辑播报稿。', icon: Sun },
@@ -16,5 +17,5 @@ const items = [
 export default function ConsoleOverview() {
   const { t } = useLanguage();
 
-  return <div className="mx-auto w-full max-w-6xl space-y-8 p-6 md:p-10"><div><h1 className="text-3xl font-semibold tracking-tight">{t("Overview")}</h1><p className="mt-2 text-muted-foreground">{t("Manage your Weave workspace.")}</p></div><div className="grid gap-4 md:grid-cols-3">{items.map(({ href, title, description, icon: Icon }) => <Card key={href}><CardHeader><Icon className="mb-2" size={20}/><CardTitle className="text-lg">{t(title)}</CardTitle><CardDescription>{t(description)}</CardDescription></CardHeader><CardContent><a href={href}><Button variant="outline" size="sm">{t("Open")} <ArrowRight size={15}/></Button></a></CardContent></Card>)}</div></div>;
+  return <div className="mx-auto w-full max-w-6xl space-y-8 p-6 md:p-10"><div><h1 className="text-3xl font-semibold tracking-tight">{t("Overview")}</h1><p className="mt-2 text-muted-foreground">{t("Manage your Weave workspace.")}</p></div><div className="grid gap-4 md:grid-cols-3">{items.filter(item => shownInBuild(item.href)).map(({ href, title, description, icon: Icon }) => <Card key={href}><CardHeader><Icon className="mb-2" size={20}/><CardTitle className="text-lg">{t(title)}</CardTitle><CardDescription>{t(description)}</CardDescription></CardHeader><CardContent><a href={href}><Button variant="outline" size="sm">{t("Open")} <ArrowRight size={15}/></Button></a></CardContent></Card>)}</div></div>;
 }
