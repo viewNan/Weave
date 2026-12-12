@@ -1,5 +1,6 @@
 'use client';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
+import type { Language } from '../../../shared/i18n/messages';
 import { Bell, Dices, Pause, Play, Plus, RotateCw, Settings, Sparkles, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../../../components/ui/button';
@@ -11,7 +12,7 @@ type Data={items:StudyItem[];settings:StudySettings;active:StudyRound|null;recen
 const preview=process.env.NODE_ENV==='development';
 const post=async(body:unknown)=>{if(preview)return localPost(body);const response=await fetch('/api/internal/study',{method:'POST',headers:{'content-type':'application/json','x-weave-client':'admin'},body:JSON.stringify(body)});const json=await response.json();if(!response.ok)throw new Error(json.error||'操作失败。');return json;};
 const minutes=(seconds:number)=>seconds>=3600?`${Math.floor(seconds/3600)}h ${Math.floor(seconds%3600/60)}m`:`${Math.floor(seconds/60)} min`;
-const shortDateTime=(value:string,language:'en'|'zh-CN')=>{const parts=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date(value));const part=(type:string)=>parts.find(value=>value.type===type)?.value??'';return language==='en'?`${part('month')}/${part('day')} ${part('hour')}:${part('minute')}`:`${part('month')}月${part('day')}日 ${part('hour')}:${part('minute')}`;};
+const shortDateTime=(value:string,language:Language)=>{const parts=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date(value));const part=(type:string)=>parts.find(value=>value.type===type)?.value??'';return language==='en'?`${part('month')}/${part('day')} ${part('hour')}:${part('minute')}`:`${part('month')}月${part('day')}日 ${part('hour')}:${part('minute')}`;};
 const statusLabel:Record<string,string>={completed:'已完成',abandoned:'放弃',rerolled:'重抽'};
 export default function StudyRoulette(){
   const { t } = useLanguage();

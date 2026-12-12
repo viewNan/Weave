@@ -1,13 +1,16 @@
 import { LanguageProvider } from '../shared/i18n/LanguageProvider';
+import { DemoBadge } from '../components/DemoBadge';
+import { demoMode } from '../shared/demo';
 import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Weave — A world of your own',
+  title: demoMode ? 'Weave（デモ環境）' : 'Weave — A world of your own',
+  ...(demoMode ? { robots: { index: false, follow: false } } : {}),
   description: 'A little planet for everything you learn, build, and remember.',
   appleWebApp: { capable: true, statusBarStyle: 'black-translucent', title: 'Weave' },
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return <html lang="en"><body><LanguageProvider>{children}</LanguageProvider></body></html>;
+  return <html lang={demoMode ? 'ja' : 'en'}><body><LanguageProvider>{demoMode && <DemoBadge />}{children}</LanguageProvider></body></html>;
 }

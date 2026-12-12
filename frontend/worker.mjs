@@ -1,4 +1,6 @@
 import { guardRequest } from './features/access/server/access-guard.ts';
+import { demoGate, isDemoWorker } from './features/demo/gate.ts';
+import { ensureDemoDatabase, resetDemoDatabase } from './features/demo/reset.ts';
 import { handleMcpRequest } from './features/mcp/http.ts';
 import { createMorningBriefServiceFromEnv } from './features/morning-brief/services/create-morning-brief-service.ts';
 import { createRecipeServiceFromEnv } from './features/recipes/services/create-recipe-service.ts';
@@ -14,12 +16,21 @@ export { BucketCachePurge } from './.open-next/.build/durable-objects/bucket-cac
 
 export default {
   async fetch(request, env, ctx) {
-    // MCP and its OAuth endpoints check their own tokens; the approval page stays behind Access.
-    const mcp = await handleMcpRequest(request, env);
-    if (mcp) return mcp;
+    if (isDemoWorker(env)) {
+      // Company demo: an access code replaces Cloudflare Access, and MCP, push and AI routes stay closed.
+      const rejection = await demoGate(request, env);
+      if (rejection) return rejection;
+      if (!env.PUSH_SUBSCRIPTIONS_DB || !await ensureDemoDatabase(env.PUSH_SUBSCRIPTIONS_DB)) {
+        return new Response('This Worker is in demo mode, but its database is not the demo database.', { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      }
+    } else {
+      // MCP and its OAuth endpoints check their own tokens; the approval page stays behind Access.
+      const mcp = await handleMcpRequest(request, env);
+      if (mcp) return mcp;
 
-    const rejection = await guardRequest(request, env);
-    if (rejection) return rejection;
+      const rejection = await guardRequest(request, env);
+      if (rejection) return rejection;
+    }
 
     return runWithCloudflareRequestContext(request, env, ctx, async () => {
       const response = maybeGetSkewProtectionResponse(request);
@@ -38,6 +49,11 @@ export default {
     });
   },
   scheduled(controller, env, ctx) {
+    if (isDemoWorker(env)) {
+      // The demo's only scheduled job: restore the fictional data every day.
+      ctx.waitUntil(resetDemoDatabase(env.PUSH_SUBSCRIPTIONS_DB).catch(error => console.error('Demo reset failed.', error)));
+      return;
+    }
     ctx.waitUntil((async () => {
       const preferences = await new D1NotificationPreferences(env.PUSH_SUBSCRIPTIONS_DB).read();
       if (controller.cron === '0 9 * * *') {

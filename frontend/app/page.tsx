@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import { ArrowLeft, ArrowRight, Lock } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { regions } from '../lib/world';
+import { shownInBuild } from '../shared/demo';
 import { hasIsland, islandMood } from '../lib/islands';
 
 const Planet = dynamic(() => import('../components/Planet'), {
@@ -156,7 +157,7 @@ export default function Home() {
         <nav className="planet-tools">
           <LanguageSwitcher />
           <a href="/console">{t("控制台")}</a>
-          <a href="/console/notifications" aria-label={t("打开通知设置")}>{t("通知设置")}</a>
+          {shownInBuild("/console/notifications") && <a href="/console/notifications" aria-label={t("打开通知设置")}>{t("通知设置")}</a>}
         </nav>
       </header>
 

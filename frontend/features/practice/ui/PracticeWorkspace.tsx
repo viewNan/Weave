@@ -186,7 +186,7 @@ export default function PracticeWorkspace() {
   const visible = filterItems(listContent, selectedCategory, status, search);
   const picked = visible.filter(item => selected?.has(item.id));
   const detailItem: PracticeItem | undefined = detailCompany ? data?.companyItems.find(row => row.company_id === detailCompany && row.id === detailId) : data?.items.find(item => item.id === detailId);
-  const aiInstructions = `${language === 'en' ? importInstructionsEnglish : importInstructions}\n${t('列表编号支持 A01、S1-01 和深挖 SA01、sf3、SA01-2；深挖按第二个字母归类（SA 属于 A），S1-01 仍属于 S。未声明字母时优先匹配目标集的 A. 等前缀分类，否则按已有常规或深挖编号寻找唯一未归档分类；无法唯一确定会报行号错误。分类先精确匹配，否则去掉两侧开头的 X. 前缀后唯一同名则复用；有歧义请使用完整分类名。忽略表头：对应主干大类、深挖新编号。')}`;
+  const aiInstructions = `${language === 'zh-CN' ? importInstructions : importInstructionsEnglish}\n${t('列表编号支持 A01、S1-01 和深挖 SA01、sf3、SA01-2；深挖按第二个字母归类（SA 属于 A），S1-01 仍属于 S。未声明字母时优先匹配目标集的 A. 等前缀分类，否则按已有常规或深挖编号寻找唯一未归档分类；无法唯一确定会报行号错误。分类先精确匹配，否则去掉两侧开头的 X. 前缀后唯一同名则复用；有歧义请使用完整分类名。忽略表头：对应主干大类、深挖新编号。')}`;
   const parsed = useMemo(() => parseImport(source), [source]);
   const importErrors = preview?.errors ?? parsed.errors;
   function editItem(item?: PracticeItem, groupId = selectedCategory || activeGroups[0]?.id || '') {

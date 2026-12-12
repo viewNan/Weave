@@ -1,0 +1,38 @@
+{
+  // Company demo site. Copy to wrangler.demo.jsonc and fill in database_id.
+  // This Worker and its D1 database are separate from production on purpose:
+  // never point it at the production database.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "weave-demo",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-09-15",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "vars": {
+    "WEAVE_DEMO": "true"
+  },
+  "d1_databases": [
+    {
+      "binding": "PUSH_SUBSCRIPTIONS_DB",
+      "database_name": "weave-demo",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  },
+  "triggers": {
+    // 19:00 UTC = 04:00 JST, when the study day starts. Restores the demo data.
+    "crons": [
+      "0 19 * * *"
+    ]
+  }
+}

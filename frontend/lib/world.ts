@@ -1,3 +1,4 @@
+import { shownInBuild } from '../shared/demo.ts';
 export type ShapeType = 'shield' | 'platform' | 'bean' | 'leaf' | 'island' | 'compact' | 'ice' | 'shard' | 'spark';
 export type Terrain = 'ridge' | 'terraces' | 'plain' | 'slope' | 'hills' | 'ice';
 export type Point = [number, number];
@@ -17,7 +18,7 @@ export interface Region {
   destinations: Destination[];
 }
 
-export const regions: Region[] = [
+const allRegions: Region[] = [
   { id: 'research', name: 'Research', description: 'A home for deeper questions.', detail: 'Research, papers & connected knowledge', symbol: '✧', size: 'large', shapeType: 'shield', terrainBias: 'ridge', ruggedness: .65, defaultFamiliarity: 3, landWeight: 18, latitude: 22, longitude: -28, islandCount: 3, buildingCount: 5, treeCount: 5, landmark: 'observatory', destinations: [{ label: 'Files', note: 'Papers & documents', href: '/console/files' }] },
   { id: 'workbench', name: 'Workbench', description: 'Where ideas become real.', detail: 'Projects, experiments & things you make', symbol: '▧', size: 'large', shapeType: 'platform', terrainBias: 'terraces', ruggedness: .5, defaultFamiliarity: 2, landWeight: 16, latitude: -35, longitude: 35, islandCount: 2, buildingCount: 7, treeCount: 3, landmark: 'workshop', destinations: [] },
   { id: 'living', name: 'Living', description: 'Make yourself at home.', detail: 'Daily life, plans & familiar comforts', symbol: '☼', size: 'large', shapeType: 'bean', terrainBias: 'plain', ruggedness: .1, defaultFamiliarity: 2, landWeight: 18, latitude: -10, longitude: -112, islandCount: 1, buildingCount: 5, treeCount: 12, landmark: 'home', destinations: [{ label: 'Morning Brief', note: "Today's news in one read", href: '/morning-brief' }, { label: 'Daily Recipes', note: "Today's meal suggestions", href: '/console/eat/daily' }, { label: 'My Recipes', note: 'Dishes you cook', href: '/console/eat/my-recipes' }] },
@@ -27,6 +28,9 @@ export const regions: Region[] = [
   { id: 'exploration', name: 'Exploration Ice', description: 'There is still more out there.', detail: 'Someday, maybe & the unexplored', symbol: '❄', size: 'polar', shapeType: 'ice', terrainBias: 'ice', ruggedness: .85, defaultFamiliarity: 0, landWeight: 0, latitude: 90, longitude: 0, islandCount: 5, buildingCount: 1, treeCount: 0, landmark: 'beacon', destinations: [] },
   { id: 'spark', name: 'Spark Islands', description: 'Every idea starts somewhere.', detail: 'Loose thoughts, drafts & little sparks', symbol: '✦', size: 'tiny', shapeType: 'spark', terrainBias: 'plain', ruggedness: .6, defaultFamiliarity: 0, landWeight: 2.5, latitude: 0, longitude: 0, islandCount: 8, buildingCount: 1, treeCount: 0, landmark: 'mailbox', destinations: [] },
 ];
+
+// The demo build leaves out pages that need push notifications or live AI generation.
+export const regions: Region[] = allRegions.map(region => ({ ...region, destinations: region.destinations.filter(destination => shownInBuild(destination.href)) }));
 
 // Authored outlines preserve each region's silhouette, bays and peninsula.
 export const outlines: Record<ShapeType, Point[]> = {

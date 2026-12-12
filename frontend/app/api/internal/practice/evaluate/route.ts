@@ -4,6 +4,8 @@ import { PracticeService, type PracticeDatabase } from '../../../../../features/
 import { evaluateDrillAudio } from '../../../../../features/practice/evaluate';
 import { requireSameOrigin } from '../../../../../features/recipes/server/auth';
 import { RecipeError } from '../../../../../features/recipes/domain';
+import { demoEvaluation } from '../../../../../features/demo/evaluation';
+import { demoMode } from '../../../../../shared/demo';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -20,6 +22,8 @@ export async function POST(request: Request) {
     const db = env.PUSH_SUBSCRIPTIONS_DB as unknown as PracticeDatabase | undefined;
     if (!db) throw new PracticeError('数据服务暂不可用，请稍后重试。', 503);
     const item = await new PracticeService(db).evaluationItem(itemId, rawVariant ? identifier(rawVariant) : null);
+    // The company demo never sends recordings to an AI service.
+    if (demoMode) return Response.json(demoEvaluation(item), { headers });
     const apiKey = (env as Record<string, unknown>).OPENAI_API_KEY as string | undefined;
     return Response.json(await evaluateDrillAudio(apiKey, { audio, mimeType: audio.type, prompt: item.prompt, outline: item.outline, script: item.script, questionType: item.question_type }), { headers });
   } catch (error) {

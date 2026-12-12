@@ -82,12 +82,14 @@ test('internal evaluation route checks origin and size and uses only the authori
   const { RecipeError } = await import('../features/recipes/domain.ts');
   const { requireSameOrigin } = await import('../features/recipes/server/auth.ts');
   const authoritative = { prompt: 'server question', outline: 'server outline', script: 'server script', question_type: 'server type' };
-  let found: typeof authoritative | null = authoritative, available = true, lookedUp = '', evaluation: any, calls = 0, failure: unknown;
+  let found: typeof authoritative | null = authoritative, available = true, demo = false, lookedUp = '', evaluation: any, calls = 0, failure: unknown;
   const exports: any = {}, logs: unknown[][] = [];
   runInNewContext(transpileModule(readFileSync(new URL('../app/api/internal/practice/evaluate/route.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ModuleKind.CommonJS } }).outputText, {
     exports, Error, Request, Response, Blob, FormData, console: { error: (...args: unknown[]) => logs.push(args) },
     require: (name: string) => {
       if (name === '@opennextjs/cloudflare') return { getCloudflareContext: async () => ({ env: { PUSH_SUBSCRIPTIONS_DB: available ? {} : undefined, OPENAI_API_KEY: 'secret-test-key' } }) };
+      if (name.endsWith('/shared/demo')) return { get demoMode() { return demo; } };
+      if (name.endsWith('/demo/evaluation')) return { demoEvaluation: (item: typeof authoritative) => ({ score: 78, sample: item.prompt }) };
       if (name.endsWith('/practice/domain')) return { identifier, PracticeError };
       if (name.endsWith('/recipes/domain')) return { RecipeError };
       if (name.endsWith('/auth')) return { requireSameOrigin };
@@ -112,6 +114,10 @@ test('internal evaluation route checks origin and size and uses only the authori
   failure = new PracticeError('AI unavailable', 502); assert.equal((await exports.POST(request())).status, 502); assert.equal(logs.length, 0);
   failure = new Error('sensitive transcript'); response = await exports.POST(request()); assert.equal(response.status, 502);
   assert.deepEqual(logs[0], ['Practice evaluation failed.', 'Error']); assert.doesNotMatch(await response.text(), /sensitive|secret-test-key/u);
+  // The demo build answers with a sample evaluation and never calls the AI service.
+  failure = undefined; demo = true; const before = calls; response = await exports.POST(request());
+  assert.equal(response.status, 200); assert.deepEqual(await response.json(), { score: 78, sample: authoritative.prompt }); assert.equal(calls, before);
+  assert.equal((await exports.POST(request('https://evil.test'))).status, 403);
 });
 
 test('PracticeService evaluation lookup binds the question ID and reports missing questions', async () => {
