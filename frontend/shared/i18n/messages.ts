@@ -1,4 +1,10 @@
-export type Language = 'en' | 'zh-CN';
+import { japanese } from './messages-ja.ts';
+
+export type Language = 'en' | 'zh-CN' | 'ja';
+export const languages: readonly Language[] = ['en', 'zh-CN', 'ja'];
+/** Locale for dates and numbers in each interface language. */
+export const dateLocale = (language: Language) => ({ en: 'en-GB', 'zh-CN': 'zh-CN', ja: 'ja-JP' })[language];
+export const isLanguage = (value: unknown): value is Language => languages.includes(value as Language);
 
 export const messages: Readonly<Record<string, string>> = {
   "AI点评": "AI review",
@@ -909,12 +915,40 @@ export const messages: Readonly<Record<string, string>> = {
   "偶尔走一条风景更好的路。": "Take the scenic route.",
   "让重要的东西留在身边。": "Keep what matters close.",
   "外面还有更多未知。": "There is still more out there.",
-  "每个想法都有一个起点。": "Every idea starts somewhere."
+  "每个想法都有一个起点。": "Every idea starts somewhere.",
+  "界面语言": "Interface language",
+  "Eat": "Eat",
+  "All files": "All files",
+  "{0} documents": "{0} documents",
+  "Search files...": "Search files...",
+  "Name": "Name",
+  "Project": "Project",
+  "Version": "Version",
+  "Updated": "Updated",
+  "Size": "Size",
+  "No files match your search.": "No files match your search.",
+  "型 1｜经历行动型（怎么做的 / 怎么解决的）": "Type 1 | Experience and action (how you did it / solved it)",
+  "结论 → 当时课题 → 自己的具体工夫（1–2点） → 变化/结果": "Conclusion → the problem at the time → your own concrete steps (1–2) → change / result",
+  "型 2｜判断选择型（为什么选 A / 怎么决策）": "Type 2 | Judgement and choice (why A / how you decided)",
+  "结论 → 判断基准（比较维度） → 放弃另一方案的理由 → 实际结果": "Conclusion → criteria (what you compared) → why you dropped the other option → actual result",
+  "型 3｜质询压力型（样本少 / 局限 / 反对 / 转行）": "Type 3 | Pressure questions (small sample / limits / objections / career change)",
+  "先正面承认事实或局限 → 客观原因或权衡 → 已采取的补救 / 今后课题": "First admit the fact or limit → objective reasons or trade-offs → what you already did / next steps",
+  "型 4｜观点假设型（如果发生 XX 怎么办）": "Type 4 | Opinion and hypothetical (what if XX happens)",
+  "结论（核心原则） → 拆分判断条件 → 具体沟通与行动步骤": "Conclusion (core principle) → split the conditions → concrete communication and action steps",
+  "演示环境中无法使用此功能。": "This feature is not available in the demo.",
+  "演示环境": "Demo",
+  "演示环境：数据均为虚构，每天 4:00（日本时间）恢复初始状态。": "Demo: all data is fictional and resets every day at 4:00 JST."
 };
 
 const chinese = new Map(Object.entries(messages).map(([zh, en]) => [en, zh]));
 
+/** Japanese is keyed by the Chinese source; an English message is first mapped back to its source. Missing Japanese falls back to English. */
+function toJapanese(message: string) {
+  const source = messages[message] !== undefined ? message : chinese.get(message);
+  return (source !== undefined ? japanese[source] : undefined) ?? messages[message] ?? message;
+}
+
 export function translate(language: Language, message: string, ...values: (string | number | null | undefined)[]): string {
-  const text = language === 'en' ? messages[message] ?? message : chinese.get(message) ?? message;
+  const text = language === 'en' ? messages[message] ?? message : language === 'ja' ? toJapanese(message) : chinese.get(message) ?? message;
   return text.replace(/\{(\d+)\}/g, (placeholder, index) => values[Number(index)] == null ? placeholder : String(values[Number(index)]));
 }

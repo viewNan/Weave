@@ -5,6 +5,7 @@ import { Play, RotateCcw, Trash2 } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
 import { Textarea } from '../../../components/ui/textarea';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
+import { dateLocale } from '../../../shared/i18n/messages';
 import { fluentProgress, PASS_COUNT, ratingLabels, ratings, type Attempt, type PracticeGroup, type PracticeSet, type Rating, type PracticeItem } from '../domain';
 import ItemFields, { EditableField, FieldError, TypeInput, type FieldEditor } from './ItemFields';
 import { ProgressDots, ratingColors, ratingIcons, StarButton } from './PracticeViews';
@@ -14,7 +15,7 @@ export default function DetailContent({ item, attempts, busy, canPractice, field
   footer?: React.ReactNode; groups: PracticeGroup[]; sets?: PracticeSet[]; onRate: (rating: Rating) => void; onPractice: () => void; onChange: (attemptId: string, changes: Record<string, unknown>) => void;
 }) {
   const { t, language } = useLanguage(), [showDeleted, setShowDeleted] = useState(false);
-  const dateTime = (value: string) => new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : 'zh-CN', { timeZone: 'Asia/Tokyo', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));
+  const dateTime = (value: string) => new Intl.DateTimeFormat(dateLocale(language), { timeZone: 'Asia/Tokyo', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));
   const active = attempts?.filter(attempt => !attempt.deleted) ?? [], deleted = attempts?.filter(attempt => attempt.deleted) ?? [];
   const { status } = fluentProgress(item);
   const row = (attempt: Attempt) => <AttemptRow key={attempt.id} attempt={attempt} busy={busy} date={dateTime(attempt.created_at)} onChange={changes => onChange(attempt.id, changes)}/>;
