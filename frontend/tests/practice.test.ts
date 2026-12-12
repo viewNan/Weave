@@ -394,6 +394,12 @@ test('export includes archived content, deleted/unrated history, Unicode notes a
   assert.ok(output.includes(JSON.stringify(note)));
   assert.ok(output.includes('"study_day"')); assert.ok(output.includes('"sequence"')); assert.ok(output.includes('"revision"'));
   assert.ok(output.includes('"numbering_last_allocated"'));
+  // Japanese wording around the same data: every fenced block (texts, metadata, history) is identical.
+  const japanese = exportMarkdown(snapshot, 'ja'), blocks = (text: string) => text.match(/^(`{3,})\w*\n[\s\S]*?\n\1$/gm);
+  assert.deepEqual(blocks(japanese), blocks(output));
+  assert.ok(japanese.includes('統計：練習 2回／スムーズ 1回／つかえた 0回／答えられない 0回／未評価 1回'));
+  assert.ok(japanese.includes('スムーズ進捗 20/100')); assert.ok(japanese.includes('削除済みの記録が 1件'));
+  assert.doesNotMatch(japanese.replace(/^(`{3,})\w*\n[\s\S]*?\n\1$/gm, ''), /[题练习记录]{2}|导出|归档|流畅|卡顿|关键词|参考稿/u);
   const again = await service.exportSnapshot(setId);
   assert.deepEqual(again.attempts, snapshot.attempts); assert.deepEqual(again.items, snapshot.items);
 });

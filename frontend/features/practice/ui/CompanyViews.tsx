@@ -8,6 +8,7 @@ import { DropdownMenu, DropdownMenuItem } from '../../../components/ui/dropdown-
 import { Input } from '../../../components/ui/input';
 import { Textarea } from '../../../components/ui/textarea';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
+import { unreachable } from '../../../shared/network';
 import { companyProgress, daysBetween, displayCode, fluentProgress, type CompanyItem, type Dashboard, type PracticeCompany, type PracticeInterview, type PracticeItem } from '../domain';
 import { ProgressDots } from './PracticeViews';
 
@@ -115,7 +116,7 @@ export function AddQuestions({ company, endpoint, setIds, companySetId, inList, 
   const [draft, setDraft] = useState({ prompt: '', code: '', question_type: '' });
   useEffect(() => {
     let active = true;
-    void fetch(`${endpoint}?setIds=${setIds.map(encodeURIComponent).join(',')}`, { cache: 'no-store' }).then(async response => { const value = await response.json(); if (!response.ok) throw new Error(value.error); if (active) setAll(value); })
+    void fetch(`${endpoint}?setIds=${setIds.map(encodeURIComponent).join(',')}`, { cache: 'no-store' }).catch(unreachable).then(async response => { const value = await response.json().catch(() => null); if (!response.ok || !value) throw new Error(value?.error || '加载失败，请重试。'); if (active) setAll(value); })
       .catch(error => { if (active) setLoadError(error instanceof Error ? error.message : '加载失败，请重试。'); });
     return () => { active = false; };
   }, [endpoint, setIds.join(',')]);
