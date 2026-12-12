@@ -98,7 +98,7 @@ Git integration are configured in Cloudflare. The Worker project name is
 target Cloudflare account.
 
 The company demo site (separate `weave-demo` Worker and D1 database, Japanese UI,
-access code, daily reset) is deployed with `npm run demo:deploy`; see
+open to anyone with the link, daily reset) is deployed with `npm run demo:deploy`; see
 [docs/demo-deploy.zh-CN.md](../docs/demo-deploy.zh-CN.md).
 
 For GitHub auto-deploy, connect `viewNan/Weave`, set the root directory to
