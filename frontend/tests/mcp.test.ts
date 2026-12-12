@@ -19,7 +19,7 @@ class SqlStatement implements Statement {
 class TestDatabase implements PracticeDatabase {
   raw = new DatabaseSync(':memory:');
   constructor() {
-    for (const name of ['0013_practice', '0014_practice_question_numbers', '0018_practice_upgrade', '0019_practice_question_type', '0020_practice_content_history', '0021_practice_templates', '0022_practice_planner', '0023_mcp_oauth'])
+    for (const name of ['0013_practice', '0014_practice_question_numbers', '0018_practice_upgrade', '0019_practice_question_type', '0020_practice_content_history', '0021_practice_templates', '0022_practice_planner', '0023_mcp_oauth', '0024_practice_companies'])
       this.raw.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8'));
   }
   prepare(sql: string) { return new SqlStatement(this.raw, sql); }
@@ -267,6 +267,19 @@ test('full practice coverage: sets, import, templates, flags, plans, interviews,
   const attempt = await tool('practice_record', { question: 'A01', note: '只记录练习' });
   await tool('practice_update_attempt', { question: 'A01', attempt_id: attempt.attempt_id, rating: 'fluent', hidden: true });
   assert.equal((await tool('practice_get_question', { question: 'A01' })).history.length, 0);
+
+  // The interview created the company; its own answer is practised and scored apart from the shared one.
+  assert.deepEqual((await tool('practice_companies')).companies.map((entry: { name: string }) => entry.name), ['Sony']);
+  await tool('practice_company_add_questions', { company: ' sony ', questions: ['A01'] });
+  assert.equal((await tool('practice_companies', { company: 'Sony' })).companies[0].questions[0].answer, 'shared');
+  await tool('practice_company_answer', { company: 'Sony', question: 'A01', mode: 'company', outline: 'ソニー版の要点' });
+  const companyAttempt = await tool('practice_record', { question: 'A01', company: 'Sony', rating: 'fluent', note: 'ソニー版で練習' });
+  assert.equal(companyAttempt.answer, 'company');
+  const companyView = await tool('practice_get_question', { question: 'A01', company: 'Sony' });
+  assert.deepEqual([companyView.outline, companyView.history.length, companyView.answer], ['ソニー版の要点', 1, 'company']);
+  assert.equal((await tool('practice_get_question', { question: 'A01' })).history.length, 0);
+  await tool('practice_company_answer', { company: 'Sony', question: 'A01', mode: 'shared' });
+  assert.equal((await tool('practice_get_question', { question: 'A01', company: 'Sony' })).outline, '技術×感動');
   await tool('practice_set_goal', { goal: 12 });
   assert.equal((await tool('practice_overview')).daily_goal, 12);
   assert.match((await tool('practice_export', { set_ids: [set.id] })).markdown, /なぜソニーですか/u);

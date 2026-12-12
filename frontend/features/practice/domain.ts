@@ -28,7 +28,7 @@ export const DEFAULT_DAILY_GOAL = 5;
 export const MAX_SCRIPT = 100_000;
 export type PracticeSet = { id: string; name: string };
 export type PracticeGroup = { id: string; set_id: string; name: string; archived: number; sort_order: number };
-export type Attempt = { id: string; item_id: string; rating: Rating | null; note: string; study_day: string; created_at: string; deleted: number };
+export type Attempt = { id: string; item_id: string; rating: Rating | null; note: string; study_day: string; created_at: string; deleted: number; variant_id?: string | null };
 export type PracticeItem = {
   id: string; question_number: number; group_id: string; prompt: string; outline: string; starred: number; archived: number;
   question_type: string; code: string; script: string; reference_url: string;
@@ -40,10 +40,20 @@ export type PracticeItem = {
 };
 /** `setId` is the first selected set (target for import and management); `setIds` is the whole selection. */
 export type PracticeTemplate = { id: string; name: string; source: string; archived: number; created_at: string; updated_at: string };
-export type PracticeInterview = { id: string; company: string; stage: string; day: string; source: string; note: string; archived: number; created_at: string; updated_at: string };
+export type PracticeInterview = { id: string; company: string; company_id: string | null; stage: string; day: string; source: string; note: string; archived: number; created_at: string; updated_at: string };
+/** `group_id` is the company's own category in the company bank, created when its first own question is added. */
+export type PracticeCompany = { id: string; name: string; note: string; archived: number; created_at: string; updated_at: string; group_id: string | null };
+/** One row of a company list. Prompt and question fields come from the question; outline, script and progress come from
+ *  the company's variant when `variant_id` is set, otherwise from the shared answer. `revision` stays the question's
+ *  revision (it guards practice records); `variant_revision` guards edits to the variant. */
+export type CompanyItem = PracticeItem & { company_id: string; variant_id: string | null; variant_revision: number | null;
+  /** The question or its category is archived; the row still shows and can be practised from the company. */
+  hidden: number;
+  /** The question sits in this company's own category. */
+  own: number; list_order: number };
 /** `group_ids` is a JSON array of module (category) ids; a plan practises those modules plus its pasted codes. */
 export type PracticePlan = { id: string; day: string; title: string; group_ids: string; source: string; done: number; archived: number; created_at: string; updated_at: string };
-export type Dashboard = { interviews: PracticeInterview[]; plans: PracticePlan[]; templates: PracticeTemplate[]; sets: PracticeSet[]; setId: string; setIds: string[]; groups: PracticeGroup[]; items: PracticeItem[]; day: string; dailyGoal: number };
+export type Dashboard = { companies: PracticeCompany[]; companyItems: CompanyItem[]; companySetId: string; interviews: PracticeInterview[]; plans: PracticePlan[]; templates: PracticeTemplate[]; sets: PracticeSet[]; setId: string; setIds: string[]; groups: PracticeGroup[]; items: PracticeItem[]; day: string; dailyGoal: number };
 export type ImportFields = { group: string; prompt: string; outline: string; question_type: string; code: string; script: string; reference_url: string };
 export type ImportChange = { kind: 'added' | 'updated'; item_id: string | null; question_number: number | null; before: Partial<ImportFields> | null; after: Partial<ImportFields> };
 export type ImportRecord = { id: string; set_id: string; set_name: string; created_at: string; added: number; updated: number; unchanged: number };
@@ -77,20 +87,38 @@ const cleanCodeLine = (line: string) => line.trim().replace(/^(?:[-*•]\s+|\d+[
 /** Saved code lists (templates, plans, interviews) keep the fixed Q-number, so renaming or moving a question never
  *  breaks them. A line is rewritten only when it points at exactly one question (a visible one wins over archived
  *  copies); anything else stays as typed. */
+function resolveCode<T extends CodeRef>(token: string, items: T[]) {
+  const key = token.toLowerCase();
+  const byNumber = items.find(item => questionCode(item).toLowerCase() === key);
+  if (byNumber) return byNumber;
+  const byCode = items.filter(item => item.code.toLowerCase() === key), visible = byCode.filter(item => !item.hidden);
+  return byCode.length === 1 ? byCode[0] : visible.length === 1 ? visible[0] : null;
+}
+const resolveLine = <T extends CodeRef>(cleaned: string, items: T[]) => resolveCode(cleaned, items) ?? resolveCode(cleaned.split(/[\s:：,，]/u)[0], items);
 export function storedCodeList(source: string, items: CodeRef[]) {
-  const resolve = (token: string) => {
-    const key = token.toLowerCase();
-    const byNumber = items.find(item => questionCode(item).toLowerCase() === key);
-    if (byNumber) return byNumber;
-    const byCode = items.filter(item => item.code.toLowerCase() === key), visible = byCode.filter(item => !item.hidden);
-    return byCode.length === 1 ? byCode[0] : visible.length === 1 ? visible[0] : null;
-  };
   return source.split(/\r?\n/u).map(line => {
     const cleaned = cleanCodeLine(line);
     if (!cleaned || cleaned.startsWith('```')) return line;
-    const item = resolve(cleaned) ?? resolve(cleaned.split(/[\s:：,，]/u)[0]);
+    const item = resolveLine(cleaned, items);
     return item ? questionCode(item) : line;
   }).join('\n');
+}
+/** The questions a saved code list names, hidden ones included, in list order and each once; `missing` keeps the
+ *  lines that name no single question. */
+export function resolveCodeList<T extends CodeRef>(source: string, items: T[]) {
+  const matched: T[] = [], missing: string[] = [];
+  for (const line of source.split(/\r?\n/u)) {
+    const cleaned = cleanCodeLine(line);
+    if (!cleaned || cleaned.startsWith('```')) continue;
+    const item = resolveLine(cleaned, items);
+    if (!item) missing.push(line.trim());
+    else if (!matched.includes(item)) matched.push(item);
+  }
+  return { matched, missing };
+}
+/** Company readiness: rows whose answer (the variant or the shared one) has reached the pass score. */
+export function companyProgress(rows: Pick<PracticeItem, 'scored_count'>[]) {
+  return { passed: rows.filter(row => row.scored_count >= PASS_COUNT).length, total: rows.length };
 }
 /** The editable form of a saved code list: Q-number lines show the question's own code when it has one.
  *  A code shared by several questions keeps the Q-number, so saving the list again cannot pick the wrong one. */
