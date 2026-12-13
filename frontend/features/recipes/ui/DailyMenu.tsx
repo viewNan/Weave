@@ -80,7 +80,7 @@ export default function DailyMenu() {
     </header>
     {error && <p role="alert" className="rounded-md border border-destructive/30 p-3 text-sm text-destructive">{t(error)}</p>}
     {!data ? <p className="text-sm text-muted-foreground">{error ? t("加载失败，请点击刷新重试。") : t("正在读取菜单和饮食记录…")}</p> : <>
-      {!daily ? <Card><CardContent className="space-y-4 p-6"><h2 className="font-semibold">{t("今天还没有推荐")}</h2>
+      {!daily ? <Card><CardContent className="space-y-4 p-6 !pt-6"><h2 className="font-semibold">{t("今天还没有推荐")}</h2>
         <p className="text-sm text-muted-foreground">{data.generation ? t("上次生成尚未完成或未成功。可以先记录用餐；稍后刷新或手动重试。") : t("生成三道候选，再决定今天吃什么。也可以直接记录实际用餐。")}</p>
         <Button disabled={busy || (data.generation?.attempts ?? 0) >= 3} onClick={() => void run(async () => { await recipeRequest('/daily', 'POST', { retry: Boolean(data.generation) }); })}>
           {busy ? t("正在处理…") : data.generation ? t("重试生成推荐") : t("生成今日推荐")}</Button>
@@ -95,7 +95,7 @@ export default function DailyMenu() {
             <Button variant="outline" disabled={busy} onClick={() => void run(async () => { await recipeRequest('/daily', 'PATCH', { date: daily.date, selectedIndex: (daily.selectedIndex + 1) % 3 }); })}>{t("换一个")}</Button></div>
           {selected?.markdown ? <details><summary className="cursor-pointer text-sm font-medium">{t("查看材料与做法")}</summary><pre className="mt-3 whitespace-pre-wrap font-sans text-sm leading-7">{selected.markdown}</pre></details> : <p className="text-sm text-muted-foreground">{t("这条旧推荐没有保存做法。")}</p>}
         </CardContent></Card>
-        <section aria-label={t("备选推荐")} className="grid gap-3 sm:grid-cols-2">{daily.candidates.map((item, index) => index === daily.selectedIndex ? null : <Card key={index}><CardContent className="space-y-3 p-4"><p className="font-medium">{item.title}</p><p className="text-sm text-muted-foreground">{item.cuisine} · {item.minutes} {t("分钟")}</p>
+        <section aria-label={t("备选推荐")} className="grid gap-3 sm:grid-cols-2">{daily.candidates.map((item, index) => index === daily.selectedIndex ? null : <Card key={index}><CardContent className="space-y-3 p-4 !pt-4"><p className="font-medium">{item.title}</p><p className="text-sm text-muted-foreground">{item.cuisine} · {item.minutes} {t("分钟")}</p>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => { await recipeRequest('/daily', 'PATCH', { date: daily.date, selectedIndex: index }); })}>{t("选这个")}</Button>
         </CardContent></Card>)}</section>
       </>}

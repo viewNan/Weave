@@ -104,12 +104,13 @@ const recipes = [
 ];
 const categories = [['demo-cat-main', '主菜'], ['demo-cat-soup', '汁物'], ['demo-cat-rice', '主食']] as const;
 
+const salmonMarkdown = '## 材料\n\n- 生鮭 2切れ\n- キャベツ 1/4個\n- 玉ねぎ 1/2個\n- 味噌・みりん 各大さじ2\n\n## 作り方\n\n1. 鮭と野菜をフライパンに並べる。\n2. 混ぜた味噌だれをかけ、ふたをして10分蒸し焼きにする。';
 const candidates = (offset: number) => [
-  { title: ['鶏むね肉の塩レモン炒め', '鮭のちゃんちゃん焼き', '麻婆豆腐'][offset % 3], cuisine: '和食', minutes: 20, difficulty: '簡単', reason: '（デモ用のサンプル提案です）たんぱく質がとりやすく、平日の夕食に向いています。', recipeId: offset % 3 === 0 ? 'demo-recipe-1' : undefined },
+  { title: ['鶏むね肉の塩レモン炒め', '鮭のちゃんちゃん焼き', '麻婆豆腐'][offset % 3], cuisine: '和食', minutes: 20, difficulty: '簡単', reason: '（デモ用のサンプル提案です）たんぱく質がとりやすく、平日の夕食に向いています。', recipeId: offset % 3 === 0 ? 'demo-recipe-1' : undefined, markdown: offset % 3 === 1 ? salmonMarkdown : undefined },
   { title: '豚肉と白菜のうま煮', cuisine: '中華', minutes: 25, difficulty: '普通', reason: '（デモ用のサンプル提案です）旬の白菜を使った、体が温まる一品です。', recipeId: 'demo-recipe-4' },
   { title: '野菜たっぷりミネストローネ', cuisine: '洋食', minutes: 30, difficulty: '簡単', reason: '（デモ用のサンプル提案です）作り置きができ、翌日の朝食にも使えます。',
     markdown: '## 材料\n\n- トマト缶 1缶\n- 玉ねぎ・にんじん・キャベツ 適量\n- コンソメ 1個\n\n## 作り方\n\n1. 野菜を角切りにして炒める。\n2. トマト缶と水、コンソメを入れて20分煮る。' },
-].map(item => Object.fromEntries(Object.entries(item).filter(([, value]) => value !== undefined)));
+].map(item => Object.fromEntries(Object.entries({ ...item, markdown: item.markdown ?? recipes.find(recipe => recipe.title === item.title)?.markdown }).filter(([, value]) => value !== undefined)));
 
 const studyItems: [id: string, title: string, type: 'work' | 'study' | 'relax', minutes: number][] = [
   ['demo-study-cards', '問題カードを作る', 'work', 60], ['demo-study-buzzer', 'クイズの早押し練習', 'study', 45],

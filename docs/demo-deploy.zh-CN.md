@@ -40,7 +40,7 @@
    npm run demo:deploy
    ```
 
-   部署后地址是 `https://weave-demo.<你的账号>.workers.dev`。每天 4:00 的重置任务（cron `0 19 * * *`，UTC）随配置一起生效，不用另外设置。
+   部署后地址是 `https://weave-demo.<你的账号>.workers.dev`。想用自己的域名，在 `wrangler.demo.jsonc` 里加上 `routes`（写法见示例文件），部署时会自动建好 DNS 记录，原来的 workers.dev 地址仍然能用。每天 4:00 的重置任务（cron `0 19 * * *`，UTC）随配置一起生效，不用另外设置。
 
 5. 用无痕窗口打开网址，确认不用登录就能直接看到日语首页，页面顶部有「デモ環境」标识。
 

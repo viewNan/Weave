@@ -11,6 +11,8 @@ import { PracticeService, type PracticeDatabase } from '../features/practice/ser
 import { RecipeService } from '../features/recipes/services/recipe-service.ts';
 import { languages, messages, translate, translateFor } from '../shared/i18n/messages.ts';
 import { demoMessages } from '../shared/i18n/messages-demo.ts';
+import { suggestedTypes, withSuggestedTypes } from '../features/practice/question-types.ts';
+import { importInstructions } from '../features/practice/import-format.ts';
 import { exportMarkdown } from '../features/practice/export.ts';
 import { displayName } from '../features/practice/domain.ts';
 import { japanese } from '../shared/i18n/messages-ja.ts';
@@ -90,7 +92,7 @@ test('demo seed fills every feature with fictional data that the real services c
 
   const recipes = new RecipeService(db as never);
   assert.ok((await recipes.listRecipes()).length >= 4);
-  assert.ok(await recipes.daily('2026-12-14'));
+  for (const date of ['2026-12-14', '2026-12-15']) assert.ok((await recipes.daily(date))?.candidates.every(item => item.markdown), `${date} has cooking steps`);
   // StudyService uses syntax that node's type stripping cannot load, so check its tables directly.
   assert.ok(count(db, 'study_items') >= 6); assert.ok(count(db, 'study_suggestions') >= 4);
   const preferences = db.raw.prepare('SELECT activity, enabled FROM notification_preferences ORDER BY activity').all() as { activity: string; enabled: number }[];
@@ -178,4 +180,13 @@ test('names the app gives company banks and categories follow the interface lang
   assert.equal(displayName('Acme｜专属', (message: string) => translateFor(false, 'en', message)), 'Acme｜Own');
   assert.equal(displayName('Acme｜专属', (message: string) => translateFor(false, 'zh-CN', message)), 'Acme｜专属');
   assert.equal(displayName('宇宙', demoJa), '宇宙');
+});
+
+test('the demo suggests quiz styles; the personal site keeps its stored question types', () => {
+  const ja = (message: string) => translateFor(true, 'ja', message);
+  assert.deepEqual(suggestedTypes(ja, true), ['一問一答', '選択問題', 'ひっかけ問題', '推理・連想']);
+  assert.ok(withSuggestedTypes(importInstructions, ja, true).includes('TYPE: 一問一答'));
+  assert.doesNotMatch(withSuggestedTypes(importInstructions, ja, true), jobHuntWords);
+  assert.deepEqual(suggestedTypes(message => translateFor(false, 'ja', message), false)[0], '经历行动型');
+  assert.equal(withSuggestedTypes(importInstructions, ja, false), importInstructions);
 });
