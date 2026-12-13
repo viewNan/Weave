@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { regions } from '../lib/world';
 import { demoMode, shownInBuild } from '../shared/demo';
 import { hasIsland, islandMood } from '../lib/islands';
+import { restartTour } from '../features/demo/ui/DemoTour';
 
 const Planet = dynamic(() => import('../components/Planet'), {
   ssr: false,
@@ -20,6 +21,9 @@ const islandFromHash = (hash: string) => {
   const id = /^#island-([a-z]+)$/.exec(hash)?.[1];
   return id && hasIsland(id) ? id : null;
 };
+
+// The region whose island leads to the quiz; the demo tour starts here.
+const tourRegion = regions.find(region => region.destinations.some(destination => destination.href === '/console/practice'))?.id;
 
 const number = (i: number) => String(i + 1).padStart(2, '0');
 
@@ -170,7 +174,7 @@ export default function Home() {
           <small className="planet-kicker">{t("PERSONAL PLANET")}</small>
           <h1>{t("织界")}</h1>
           <p>{t("一个由知识、计划和好奇心组成的小世界。")}</p>
-          {demoMode && <p className="planet-guide">{t("点星球上的岛，就能进入对应的功能。")} <a href="/console/practice">{t("先答一题试试")}<ArrowRight size={13} aria-hidden="true" /></a></p>}
+          {demoMode && <p className="planet-guide"><button type="button" onClick={() => { setSelected(null); restartTour(); }}>{t("查看使用引导")}<ArrowRight size={13} aria-hidden="true" /></button></p>}
           <nav className="planet-index" aria-label={t("世界区域导航")} onPointerLeave={() => setActive(null)}>
             <ol>
               {regions.map((region, i) => (
@@ -182,10 +186,10 @@ export default function Home() {
                     onFocus={() => point(region.id)}
                     onBlur={() => setActive(null)}
                   >
-                    <span>{number(i)}</span><b>{t(region.name)}</b><i aria-hidden="true" />
+                    <span>{number(i)}</span><b data-tour={region.id === tourRegion ? 'region' : undefined}>{t(region.name)}</b><i aria-hidden="true" />
                   </button>
                   {selected === region.id && !away && (
-                    <button type="button" className="planet-enter" onClick={() => go(region.id)} aria-label={`${t("进入")} ${t(region.name)}`}>
+                    <button type="button" className="planet-enter" data-tour={region.id === tourRegion ? 'enter' : undefined} onClick={() => go(region.id)} aria-label={`${t("进入")} ${t(region.name)}`}>
                       {t("进入")}<ArrowRight size={13} aria-hidden="true" />
                     </button>
                   )}
@@ -240,8 +244,8 @@ export default function Home() {
                       onFocus={() => setLit(destination.href)}
                       onBlur={() => setLit(null)}
                     >
-                      <span>{t(destination.label)}</span><small>{t(destination.note)}</small>
-                      {destination.href.startsWith('/console') && <Lock size={11} aria-label={t("需要登录")} role="img" />}
+                      <span data-tour={destination.href === '/console/practice' ? 'quiz' : undefined}>{t(destination.label)}</span><small>{t(destination.note)}</small>
+                      {!demoMode && destination.href.startsWith('/console') && <Lock size={11} aria-label={t("需要登录")} role="img" />}
                     </a>
                   </li>
                 ))}

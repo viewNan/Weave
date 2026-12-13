@@ -61,7 +61,7 @@ export function TodayPanel({ data, items, groups, busy, onStart, onMutate, onPla
       {/* An overdue tag is also the one-click way to bring the plan back to today. */}
       {late ? <button type="button" className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium tabular-nums text-amber-900 hover:bg-amber-200" title={t('顺延到今天')} disabled={busy} onClick={() => void onMutate({ action: 'plan', mode: 'move', id: plan.id, day: today })}>{countdown(today, plan.day)}</button>
         : plan.day > today && <span title={plan.day} className="shrink-0 text-xs tabular-nums text-muted-foreground">{countdown(today, plan.day)}</span>}
-      <Button variant="outline" className="h-9 shrink-0 px-3" aria-label={t('开始')} disabled={busy || !list.length} onClick={() => onStart(list)}><Play size={14}/><span className="hidden sm:inline">{t('开始')}</span></Button>
+      <Button variant="outline" className="h-9 shrink-0 px-3" data-tour="start" aria-label={t('开始')} disabled={busy || !list.length} onClick={() => onStart(list)}><Play size={14}/><span className="hidden sm:inline">{t('开始')}</span></Button>
       <PlanMenu plan={plan} today={today} busy={busy} onMutate={onMutate} onCopy={() => onCopy(aiPrompt(t('请用日语按下面的顺序逐题面试我：每次只问一题，等我回答后再问下一题。'), list))}/>
     </div>; };
   // Interviews form one white deadline block; plans are a plain checklist on the tray, so the two read differently by shape.

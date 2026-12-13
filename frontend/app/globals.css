@@ -1291,9 +1291,9 @@ tr:last-child td {
 .planet-kicker::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #FF9558; }
 .planet-colophon h1 { margin: 16px 0 12px; color: #1F2B27; font: 400 clamp(40px, 3.6vw, 50px)/1.05 'Songti SC', 'Noto Serif SC', Georgia, serif; letter-spacing: .06em; }
 .planet-colophon > p { margin: 0 0 20px; padding-bottom: 20px; border-bottom: 1px solid rgba(43, 56, 51, .14); color: #55635E; font-size: 14px; line-height: 1.7; }
-.planet-colophon > .planet-guide { margin-top: -6px; padding: 0; border: 0; font-size: 13px; }
-.planet-guide a { display: inline-flex; align-items: center; gap: 5px; padding: 4px 0; color: #B4501F; font-weight: 600; white-space: nowrap; }
-.planet-guide a:hover { color: #8A3D17; }
+.planet-colophon > .planet-guide { margin: -8px 0 12px; padding: 0; border: 0; font-size: 13px; }
+.planet-guide button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 0; border: 0; background: none; font: inherit; cursor: pointer; color: #B4501F; font-weight: 600; white-space: nowrap; }
+.planet-guide button:hover { color: #8A3D17; }
 .planet-index ol { margin: 0; padding: 0; list-style: none; }
 .planet-index button { width: 100%; display: flex; align-items: baseline; gap: 14px; padding: 6px 0; border: 0; color: #34433D; background: none; font-size: 14px; text-align: left; cursor: pointer; transition: color .2s ease, transform .2s var(--enter); }
 .planet-index button > span { width: 18px; color: #8E9C97; font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -1396,8 +1396,8 @@ tr:last-child td {
   .is-diving .planet-colophon::before { opacity: 0; transition: opacity .24s var(--exit); }
   .planet-colophon h1 { margin: 10px 0 6px; font-size: 32px; }
   .planet-colophon > p { margin-bottom: 12px; padding-bottom: 0; border: 0; font-size: 13px; }
-  .planet-colophon > .planet-guide { margin-top: 0; }
-  .planet-guide a { padding: 8px 0; }
+  .planet-colophon > .planet-guide { margin: -8px 0 4px; }
+  .planet-guide button { padding: 8px 0; }
   .planet-index ol { display: flex; gap: 18px; overflow-x: auto; margin: 0 -18px; padding: 0 18px; scrollbar-width: none; }
   .planet-index ol::-webkit-scrollbar { display: none; }
   .planet-index li { flex: none; }
@@ -1418,3 +1418,16 @@ tr:last-child td {
 .demo-badge { position: fixed; top: 0; left: 50%; z-index: 1000; transform: translateX(-50%); pointer-events: none; padding: 3px 12px 4px; border: 1px solid #f2c46d; border-top: 0; border-radius: 0 0 8px 8px; background: #fff4d6; color: #7a4b00; font: 600 12px/1.4 'DM Sans', system-ui, sans-serif; letter-spacing: .02em; box-shadow: 0 2px 8px rgb(0 0 0 / .08); white-space: nowrap; }
 /* On phones the badge stays above the header text instead of covering the page name. */
 @media (max-width: 640px) { .demo-badge { padding: 1px 8px 2px; font-size: 10px; line-height: 1.2; } }
+
+/* Demo tour (features/demo/ui/DemoTour.tsx). Only its skip button takes clicks; everything under it stays usable. */
+.demo-tour { position: fixed; inset: 0; z-index: 900; pointer-events: none; font-family: 'DM Sans', system-ui, sans-serif; animation: demo-tour-in .3s ease both; }
+.demo-tour-quiz { animation-delay: 2s; } /* Let the flight down to the island play first. */
+@keyframes demo-tour-in { from { opacity: 0; } }
+.demo-tour-ring { position: absolute; border: 2px solid #E8742F; border-radius: 10px; animation: demo-tour-pulse 1.6s ease-out infinite; }
+.demo-tour-hint { position: absolute; width: max-content; max-width: min(280px, calc(100vw - 24px)); padding: 12px 14px 8px; border: 1px solid #F0C9A8; border-radius: 10px; color: #1F2B27; background: #FFFDF9; box-shadow: 0 8px 24px rgb(31 43 39 / .18); }
+.demo-tour-hint p { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.55; }
+.demo-tour-hint div { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 4px; color: #55635E; font-size: 12px; font-variant-numeric: tabular-nums; }
+.demo-tour-hint button { pointer-events: auto; margin-right: -8px; padding: 8px; border: 0; color: #55635E; background: none; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.demo-tour-hint button:hover { color: #1F2B27; }
+@keyframes demo-tour-pulse { from { box-shadow: 0 0 0 0 rgb(232 116 47 / .5); } to { box-shadow: 0 0 0 12px rgb(232 116 47 / 0); } }
+@media (prefers-reduced-motion: reduce) { .demo-tour-ring { animation: none; box-shadow: 0 0 0 4px rgb(232 116 47 / .3); } }
