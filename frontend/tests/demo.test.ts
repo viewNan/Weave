@@ -7,6 +7,7 @@ import { hiddenInDemo } from '../features/demo/pages.ts';
 import { canResetDemo, ensureDemoDatabase, isDemoDatabase, resetDemoDatabase, type DemoDatabase } from '../features/demo/reset.ts';
 import { DEMO_MARKER, demoGroups, demoSeedStatements, demoTables } from '../features/demo/seed.ts';
 import { demoEvaluation } from '../features/demo/evaluation.ts';
+import { placeHint, tourSteps } from '../features/demo/tour.ts';
 import { PracticeService, type PracticeDatabase } from '../features/practice/service.ts';
 import { RecipeService } from '../features/recipes/services/recipe-service.ts';
 import { languages, messages, translate, translateFor } from '../shared/i18n/messages.ts';
@@ -205,4 +206,16 @@ test('one address sending too many requests is slowed down; writes have their ow
   await from('2001:db8:1:2:aaaa::1'); await from('2001:db8:1:2:bbbb::1');
   assert.equal(env.DEMO_REQUEST_LIMIT.seen.get('2001:db8:1:2'), 2);
   assert.equal(await demoRateLimit(page('/'), { WEAVE_DEMO: 'true' }), null); // Runs without the bindings too.
+});
+
+test('the tour hint sits beside its target, or above or below it, and stays on screen', () => {
+  const hint = { width: 280, height: 90 }, phone = { width: 375, height: 812 };
+  const box = (left: number, top: number, width: number, height: number) => ({ left, top, right: left + width, bottom: top + height });
+  assert.deepEqual(placeHint(box(100, 400, 40, 20), hint, { width: 1440, height: 900 }), { left: 156, top: 365 });
+  assert.deepEqual(placeHint(box(250, 760, 40, 20), hint, phone), { left: 83, top: 654 });
+  assert.deepEqual(placeHint(box(320, 80, 40, 36), hint, phone), { left: 83, top: 132 });
+});
+
+test('every tour step is translated', () => {
+  for (const step of tourSteps) for (const language of ['en', 'ja'] as const) assert.notEqual(translateFor(true, language, step.text, 'X'), step.text, `${language} ${step.id}`);
 });
