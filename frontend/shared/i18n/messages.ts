@@ -9,6 +9,15 @@ export const dateLocale = (language: Language) => ({ en: 'en-GB', 'zh-CN': 'zh-C
 export const isLanguage = (value: unknown): value is Language => languages.includes(value as Language);
 
 export const messages: Readonly<Record<string, string>> = {
+  "操作太频繁，请等一分钟再试。": "Too many requests. Please wait a minute and try again.",
+  "第一次来？": "New here?",
+  "关闭使用提示": "Close the guide",
+  "可以放心点：数据每天 4:00（日本时间）会恢复原样。": "Feel free to try anything: the data resets every day at 4:00 (Japan time).",
+  "试着回答一道冷知识": "Answer a trivia question",
+  "用转盘决定接下来做什么": "Spin the activity roulette",
+  "看看今天的推荐菜单": "See today's menu",
+  "点星球上的岛，就能进入对应的功能。": "Pick an island to open its features.",
+  "先答一题试试": "Try a quiz question",
   "AI点评": "AI review",
   "AI 点评": "AI review",
   "重新评测": "Re-evaluate",

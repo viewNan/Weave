@@ -66,5 +66,6 @@
 
 - 演示版构建会覆盖 `.open-next/` 里的构建产物。部署正式站时请用 `npm run cf:deploy`（它会重新构建正式版），**不要**在演示构建之后直接执行 `opennextjs-cloudflare deploy`。
 - 安全保护：每日重置只会清空带有演示标记的数据库，或完全空的数据库。如果演示 Worker 不小心绑定了有真实数据的数据库，它会拒绝提供服务（返回 503），也不会清空任何数据。
+- 访问限速：同一地址每分钟最多 300 次请求、60 次写入，超过就返回 429（`wrangler.demo.jsonc` 的 `ratelimits`）。静态文件不计入。
 - 演示站不需要 VAPID、Cloudflare Access、OpenAI 等密钥，请不要把正式站的密钥设置到 `weave-demo` 上。
 - 想换成自己的域名时，在 Cloudflare 面板里给 `weave-demo` 加自定义域名即可，代码不用改。

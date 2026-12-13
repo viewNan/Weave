@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { ArrowLeft, ArrowRight, Lock } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { regions } from '../lib/world';
-import { shownInBuild } from '../shared/demo';
+import { demoMode, shownInBuild } from '../shared/demo';
 import { hasIsland, islandMood } from '../lib/islands';
 
 const Planet = dynamic(() => import('../components/Planet'), {
@@ -170,6 +170,7 @@ export default function Home() {
           <small className="planet-kicker">{t("PERSONAL PLANET")}</small>
           <h1>{t("织界")}</h1>
           <p>{t("一个由知识、计划和好奇心组成的小世界。")}</p>
+          {demoMode && <p className="planet-guide">{t("点星球上的岛，就能进入对应的功能。")} <a href="/console/practice">{t("先答一题试试")}<ArrowRight size={13} aria-hidden="true" /></a></p>}
           <nav className="planet-index" aria-label={t("世界区域导航")} onPointerLeave={() => setActive(null)}>
             <ol>
               {regions.map((region, i) => (
