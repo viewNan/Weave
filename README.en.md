@@ -2,6 +2,8 @@
 
 [日本語](README.md) · **English** · [简体中文](README.zh-CN.md)
 
+**[Try the demo here](https://weave-demo.bynan.fyi)** (no sign-in; all data is fictional and resets every day).
+
 Weave is an experimental project for my own use. I'm using it to explore the things below, and anything else I want to do:
 
 - **[Personal Planet](#personal-planet)**: An interactive 3D planet that shows the different areas of research, work, and life.

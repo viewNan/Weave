@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test from 'node:test';
-import { DEMO_DISABLED_MESSAGE, demoBlocked, demoGate, isDemoWorker } from '../features/demo/gate.ts';
+import { DEMO_BUSY_MESSAGE, DEMO_DISABLED_MESSAGE, demoBlocked, demoGate, demoRateLimit, isDemoWorker } from '../features/demo/gate.ts';
 import { hiddenInDemo } from '../features/demo/pages.ts';
 import { canResetDemo, ensureDemoDatabase, isDemoDatabase, resetDemoDatabase, type DemoDatabase } from '../features/demo/reset.ts';
 import { DEMO_MARKER, demoGroups, demoSeedStatements, demoTables } from '../features/demo/seed.ts';
@@ -189,4 +189,20 @@ test('the demo suggests quiz styles; the personal site keeps its stored question
   assert.doesNotMatch(withSuggestedTypes(importInstructions, ja, true), jobHuntWords);
   assert.deepEqual(suggestedTypes(message => translateFor(false, 'ja', message), false)[0], '经历行动型');
   assert.equal(withSuggestedTypes(importInstructions, ja, false), importInstructions);
+});
+
+test('one address sending too many requests is slowed down; writes have their own lower limit', async () => {
+  const limiter = (max: number) => { const seen = new Map<string, number>(); return { seen, limit: async ({ key }: { key: string }) => { seen.set(key, (seen.get(key) ?? 0) + 1); return { success: seen.get(key)! <= max }; } }; };
+  const env = { WEAVE_DEMO: 'true', DEMO_REQUEST_LIMIT: limiter(3), DEMO_WRITE_LIMIT: limiter(1) };
+  const from = (ip: string, method = 'GET') => demoRateLimit(page('/api/internal/practice', { method, headers: { 'CF-Connecting-IP': ip } }), env);
+  assert.equal(await from('203.0.113.1', 'POST'), null);
+  const busy = await from('203.0.113.1', 'POST');
+  assert.equal(busy?.status, 429);
+  assert.deepEqual(await busy?.json(), { error: DEMO_BUSY_MESSAGE });
+  assert.equal(await from('203.0.113.1'), null); // Reading still works after too many writes.
+  assert.equal((await from('203.0.113.1'))?.status, 429);
+  assert.equal(await from('203.0.113.2'), null); // Other visitors are not affected.
+  await from('2001:db8:1:2:aaaa::1'); await from('2001:db8:1:2:bbbb::1');
+  assert.equal(env.DEMO_REQUEST_LIMIT.seen.get('2001:db8:1:2'), 2);
+  assert.equal(await demoRateLimit(page('/'), { WEAVE_DEMO: 'true' }), null); // Runs without the bindings too.
 });

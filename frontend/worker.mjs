@@ -1,5 +1,5 @@
 import { guardRequest } from './features/access/server/access-guard.ts';
-import { demoGate, isDemoWorker } from './features/demo/gate.ts';
+import { demoGate, demoRateLimit, isDemoWorker } from './features/demo/gate.ts';
 import { ensureDemoDatabase, resetDemoDatabase } from './features/demo/reset.ts';
 import { handleMcpRequest } from './features/mcp/http.ts';
 import { createMorningBriefServiceFromEnv } from './features/morning-brief/services/create-morning-brief-service.ts';
@@ -18,7 +18,7 @@ export default {
   async fetch(request, env, ctx) {
     if (isDemoWorker(env)) {
       // Company demo: public, no sign-in. MCP, push and AI routes stay closed.
-      const rejection = demoGate(request);
+      const rejection = await demoRateLimit(request, env) ?? demoGate(request);
       if (rejection) return rejection;
       if (!env.PUSH_SUBSCRIPTIONS_DB || !await ensureDemoDatabase(env.PUSH_SUBSCRIPTIONS_DB)) {
         return new Response('This Worker is in demo mode, but its database is not the demo database.', { status: 503, headers: { 'Cache-Control': 'no-store' } });

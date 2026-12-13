@@ -3,12 +3,14 @@
 import { isMcpPath } from '../mcp/http.ts';
 import { hiddenInDemo } from './pages.ts';
 
-export type DemoEnv = { WEAVE_DEMO?: string };
+type RateLimiter = { limit(options: { key: string }): Promise<{ success: boolean }> };
+export type DemoEnv = { WEAVE_DEMO?: string; DEMO_REQUEST_LIMIT?: RateLimiter; DEMO_WRITE_LIMIT?: RateLimiter };
 export const isDemoWorker = (env: DemoEnv) => env.WEAVE_DEMO === 'true';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 /** Shown by the client through t(), so the key is the Chinese source text in messages.ts. */
 export const DEMO_DISABLED_MESSAGE = '演示环境中无法使用此功能。';
+export const DEMO_BUSY_MESSAGE = '操作太频繁，请等一分钟再试。';
 
 // Features that send push notifications, call AI services or open the MCP connector stay off in the demo.
 const blockedPrefixes = ['/api/push', '/api/internal/notifications', '/api/internal/mcp', '/console/connect', '/morning-brief/subscribe',
@@ -26,5 +28,17 @@ export function demoGate(request: Request): Response | null {
   const url = new URL(request.url);
   if ((request.method === 'GET' || request.method === 'HEAD') && hiddenInDemo(url.pathname)) return Response.redirect(new URL('/console', url), 303);
   if (demoBlocked(request.method, url.pathname)) return Response.json({ error: DEMO_DISABLED_MESSAGE }, { status: 403, headers });
+  return null;
+}
+
+/** Slows down one visitor who sends far more requests than a person would, so nobody can use up the demo's
+ *  daily Worker and database quota. Counted per address; an IPv6 visitor owns a whole /64, so that counts as one. */
+export async function demoRateLimit(request: Request, env: DemoEnv): Promise<Response | null> {
+  const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
+  const key = ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip;
+  const writes = request.method !== 'GET' && request.method !== 'HEAD';
+  for (const limiter of [env.DEMO_REQUEST_LIMIT, writes ? env.DEMO_WRITE_LIMIT : undefined]) {
+    if (limiter && !(await limiter.limit({ key })).success) return Response.json({ error: DEMO_BUSY_MESSAGE }, { status: 429, headers: { ...headers, 'Retry-After': '60' } });
+  }
   return null;
 }
