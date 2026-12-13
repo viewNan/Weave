@@ -9,8 +9,8 @@ export function demoEvaluation(item: { prompt: string; outline: string; script: 
   return {
     transcript: `（デモ用のサンプルです。実際の録音は文字起こししていません）${firstSentence || item.prompt}`,
     score, level: evaluationLevelForScore(score),
-    verdict: '（サンプル）結論から話せています。具体的な数字を一つ加えると、さらに説得力が増します。',
+    verdict: '（サンプル）最初に答えを言えています。覚え方のヒントを一つ添えると、さらに記憶に残ります。',
     missing_points: points.length > 1 ? [points.at(-1)!.slice(0, 150)] : [],
-    fixes: [{ said: '〜という感じで頑張りました。', better: '〜に取り組み、その結果〜を達成しました。' }],
+    fixes: [{ said: '〜だったような気がします。', better: '答えは〜です。' }],
   };
 }

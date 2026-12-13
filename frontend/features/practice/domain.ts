@@ -230,3 +230,11 @@ export function revision(value: unknown) {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new PracticeError('版本无效，请刷新。');
   return value;
 }
+
+/** Names the app itself gives the company bank and each company's own category. They are stored in Chinese,
+ *  so the interface shows them in the current language. Names people typed are shown as they are. */
+export const COMPANY_SET_NAME = '企业专用题库', OWN_GROUP_SUFFIX = '｜专属';
+export function displayName(name: string, t: (message: string) => string) {
+  if (name === COMPANY_SET_NAME) return t(name);
+  return name.endsWith(OWN_GROUP_SUFFIX) ? `${name.slice(0, -OWN_GROUP_SUFFIX.length)}｜${t('专属')}` : name;
+}

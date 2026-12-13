@@ -1,4 +1,6 @@
 import { japanese } from './messages-ja.ts';
+import { demoMessages } from './messages-demo.ts';
+import { demoMode } from '../demo.ts';
 
 export type Language = 'en' | 'zh-CN' | 'ja';
 export const languages: readonly Language[] = ['en', 'zh-CN', 'ja'];
@@ -964,7 +966,7 @@ export const messages: Readonly<Record<string, string>> = {
   "改用本公司版": "Use company version",
   "移出清单": "Remove from list",
   "题目来源": "Question source",
-  "只有这家公司会问的题，放在「{0}｜专属」分类里。": "Questions only this company asks go in the category “{0}｜专属”.",
+  "只有这家公司会问的题，放在「{0}｜专属」分类里。": "Questions only this company asks go in the category “{0}｜Own”.",
   "题目编号（可选）": "Code (optional)",
   "题目分类（可选）": "Type (optional)",
   "新建并加入清单": "Create and add",
@@ -995,6 +997,7 @@ export const messages: Readonly<Record<string, string>> = {
   "转换": "Convert",
   "通用题库": "General bank",
   "企业题库": "Company bank",
+  "企业专用题库": "Company question bank",
   "新建专属题": "New own question",
   // Server and page messages added by the Japanese sweep; English-keyed entries keep their English in en and zh.
   "请求过大。": "The request is too large.",
@@ -1132,7 +1135,14 @@ function toJapanese(message: string) {
   return (source !== undefined ? japanese[source] : undefined) ?? messages[message] ?? message;
 }
 
+/** Text for one message. The demo build swaps in its own wording (messages-demo.ts) where it has one. */
 export function translate(language: Language, message: string, ...values: (string | number | null | undefined)[]): string {
-  const text = language === 'en' ? messages[message] ?? message : language === 'ja' ? toJapanese(message) : chinese.get(message) ?? message;
+  return translateFor(demoMode, language, message, ...values);
+}
+
+export function translateFor(demo: boolean, language: Language, message: string, ...values: (string | number | null | undefined)[]): string {
+  const source = messages[message] !== undefined ? message : chinese.get(message);
+  const override = demo && source !== undefined ? demoMessages[source]?.[language] : undefined;
+  const text = override ?? (language === 'en' ? messages[message] ?? message : language === 'ja' ? toJapanese(message) : chinese.get(message) ?? message);
   return text.replace(/\{(\d+)\}/g, (placeholder, index) => values[Number(index)] == null ? placeholder : String(values[Number(index)]));
 }

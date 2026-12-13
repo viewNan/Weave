@@ -9,7 +9,7 @@ import { Input } from '../../../components/ui/input';
 import { Switch } from '../../../components/ui/switch';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
 import { unreachable } from '../../../shared/network';
-import { displayCode, practiceQueue, ratingLabels, ratings, reorderQueue, roundSummary, type PracticeGroup, type PracticeItem, type Rating } from '../domain';
+import { displayName, displayCode, practiceQueue, ratingLabels, ratings, reorderQueue, roundSummary, type PracticeGroup, type PracticeItem, type Rating } from '../domain';
 import ItemFields, { EditableField, FieldError, TypeInput, useFieldEditor, type FieldEditor, type SaveItem } from './ItemFields';
 import StrategyDrawer from './StrategyDrawer';
 import { ratingColors, ratingIcons, StarButton } from './PracticeViews';
@@ -85,7 +85,8 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
   }
   const { rated, remaining, counts, weak } = roundSummary(queue, session.visits);
   const { totalSeconds, averageSeconds } = roundTimingStats(((finishedAt ?? Date.now()) - session.startedAt) / 1000, rated.length);
-  const groupName = groups.find(group => group.id === item?.group_id)?.name ?? (item && 'group_name' in item ? String(item.group_name) : undefined);
+  const rawGroupName = groups.find(group => group.id === item?.group_id)?.name ?? (item && 'group_name' in item ? String(item.group_name) : undefined);
+  const groupName = rawGroupName === undefined ? undefined : displayName(rawGroupName, t);
 
   return <dialog ref={dialog} aria-label={t('专注练习')} onCancel={event => { if (event.target === event.currentTarget) { event.preventDefault(); if (strategy) onStrategy(false); else exit(); } }}
     className="console-root m-0 w-screen max-w-none border-0 p-0 text-foreground" style={{ height: '100dvh', maxHeight: '100dvh', overflowY: 'auto', background: 'hsl(var(--muted))' }}>

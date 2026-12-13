@@ -11,7 +11,7 @@ import { Input } from '../../../components/ui/input';
 import { Switch } from '../../../components/ui/switch';
 import { Textarea } from '../../../components/ui/textarea';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { filterItems, isDeepDive, listItems, displayCode, displayCodeList, parseCodeList, ratingLabels, studyDay, type Rating, MAX_SCRIPT, nextStudyDayDelay, practiceQueue, type Attempt, type Dashboard, type PracticeInterview, type ImportChange, type PracticeGroup, type PracticeItem, type StatusFilter, type CompanyItem } from '../domain';
+import { displayName, filterItems, isDeepDive, listItems, displayCode, displayCodeList, parseCodeList, ratingLabels, studyDay, type Rating, MAX_SCRIPT, nextStudyDayDelay, practiceQueue, type Attempt, type Dashboard, type PracticeInterview, type ImportChange, type PracticeGroup, type PracticeItem, type StatusFilter, type CompanyItem } from '../domain';
 import { exportMarkdown, type PracticeExportSnapshot } from '../export';
 import { unreachable } from '../../../shared/network';
 import { importInstructions, parseImport, type ImportResult } from '../import-format';
@@ -169,7 +169,7 @@ export default function PracticeWorkspace() {
   const practiced = new Set([...activeItems, ...(data?.companyItems ?? [])].filter(item => item.today_count > 0).map(item => `${item.id}|${variantOf(item) ?? ''}`)).size;
   // Import and management act on one set; default to the first selected one.
   const target = data?.sets.some(set => set.id === targetSetId) ? targetSetId : data?.setId ?? '';
-  const targetPicker = data && data.sets.length > 1 && <label className="block space-y-2 text-sm"><span>{t('目标练习集')}</span><select className={`${selectStyle} w-full`} value={target} disabled={busy} onChange={event => { setTargetSetId(event.target.value); setPreview(null); }}>{data.sets.map(set => <option key={set.id} value={set.id}>{set.name}</option>)}</select></label>;
+  const targetPicker = data && data.sets.length > 1 && <label className="block space-y-2 text-sm"><span>{t('目标练习集')}</span><select className={`${selectStyle} w-full`} value={target} disabled={busy} onChange={event => { setTargetSetId(event.target.value); setPreview(null); }}>{data.sets.map(set => <option key={set.id} value={set.id}>{displayName(set.name, t)}</option>)}</select></label>;
   function toggleSet(id: string) {
     if (!data) return;
     const next = data.setIds.includes(id) ? data.setIds.filter(value => value !== id) : [...data.setIds, id];
@@ -183,7 +183,7 @@ export default function PracticeWorkspace() {
   const listContent = deep ? contentItems : contentItems.filter(item => !isDeepDive(item.code));
   const listGroups = activeGroups.filter(group => listContent.some(item => item.group_id === group.id));
   const selectedCategory = listGroups.some(group => group.id === categoryId) ? categoryId : '';
-  const categoryOption = (group: { id: string; name: string }) => <option key={group.id} value={group.id}>{group.name}（{listContent.filter(item => item.group_id === group.id).length}）</option>;
+  const categoryOption = (group: { id: string; name: string }) => <option key={group.id} value={group.id}>{displayName(group.name, t)}（{listContent.filter(item => item.group_id === group.id).length}）</option>;
   const visible = filterItems(listContent, selectedCategory, status, search);
   const picked = visible.filter(item => selected?.has(item.id));
   const detailItem: PracticeItem | undefined = detailCompany ? data?.companyItems.find(row => row.company_id === detailCompany && row.id === detailId) : data?.items.find(item => item.id === detailId);
@@ -284,7 +284,7 @@ export default function PracticeWorkspace() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   const openCompany = companyId ? data?.companies.find(company => company.id === companyId) : undefined;
-  const setLabel = data?.sets.filter(set => data.setIds.includes(set.id)).map(set => set.name) ?? [];
+  const setLabel = data?.sets.filter(set => data.setIds.includes(set.id)).map(set => displayName(set.name, t)) ?? [];
   const goalMet = !!data && practiced >= data.dailyGoal;
   const menuItems: [Modal, string, typeof Import][] = [['import', '导入', Import], ['imports', '导入记录', History], ['export', '导出', Download], ['manage', '管理分类与题库', Settings2], ['goal', '每日目标', Target]];
 
@@ -294,7 +294,7 @@ export default function PracticeWorkspace() {
     {data && data.sets.length > 0 && <>
       <header className="flex flex-wrap items-center gap-2">
         <DropdownMenu label={t('选择练习集（可多选）')} align="start" className="min-w-0" triggerClassName="max-w-full" disabled={busy} trigger={<><span className="truncate">{setLabel.length > 1 ? t('{0} 等 {1} 个题库', setLabel[0], setLabel.length) : setLabel[0]}</span><ChevronDown size={14} className="shrink-0"/></>}>
-          {() => data.sets.map(set => { const on = data.setIds.includes(set.id); return <label key={set.id} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-sm px-3 text-sm hover:bg-accent"><Checkbox checked={on} disabled={busy || (on && data.setIds.length === 1)} onChange={() => toggleSet(set.id)}/><span className="min-w-0 break-words">{set.name}</span></label>; })}
+          {() => data.sets.map(set => { const on = data.setIds.includes(set.id); return <label key={set.id} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-sm px-3 text-sm hover:bg-accent"><Checkbox checked={on} disabled={busy || (on && data.setIds.length === 1)} onChange={() => toggleSet(set.id)}/><span className="min-w-0 break-words">{displayName(set.name, t)}</span></label>; })}
         </DropdownMenu>
         <span title={t('学习日 {0} · 日本时间 04:00 更新', data.day)} className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium tabular-nums ${goalMet ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'text-muted-foreground'}`}>{t('今日目标 {0}/{1}', practiced, data.dailyGoal)}</span>
         <div className="ml-auto flex shrink-0 gap-2">
@@ -315,7 +315,7 @@ export default function PracticeWorkspace() {
           <select aria-label={t('筛选大分类')} className={`${selectStyle} w-full min-w-0 sm:w-48`} value={selectedCategory} onChange={event => setCategoryId(event.target.value)}>
             <option value="">{t('全部分类')}</option>
             {data.setIds.length > 1
-              ? data.sets.filter(set => data.setIds.includes(set.id)).map(set => <optgroup key={set.id} label={set.name}>{listGroups.filter(group => group.set_id === set.id).map(categoryOption)}</optgroup>)
+              ? data.sets.filter(set => data.setIds.includes(set.id)).map(set => <optgroup key={set.id} label={displayName(set.name, t)}>{listGroups.filter(group => group.set_id === set.id).map(categoryOption)}</optgroup>)
               : listGroups.map(categoryOption)}
           </select>
           <select aria-label={t('筛选')} className={selectStyle} value={status} onChange={event => setStatus(event.target.value as StatusFilter)}><option value="all">{t('全部')}</option><option value="starred">{t('星标')}</option><option value="unfinished">{t('未满级')}</option></select>
@@ -422,8 +422,8 @@ export default function PracticeWorkspace() {
 
     {editor && data && dialog(t(editor.id ? '编辑题目' : '新增题目'), () => setEditor(null), <form className="space-y-4" onSubmit={event => { event.preventDefault(); void mutate({ action: 'item', ...editor }, { close: true }); }}>
       <label className="block space-y-2 text-sm"><span>{t('大分类')}</span><select required className={`${selectStyle} w-full`} value={editor.groupId} onChange={event => setEditor({ ...editor, groupId: event.target.value })}>{data && data.setIds.length > 1
-        ? data.sets.filter(set => data.setIds.includes(set.id)).map(set => <optgroup key={set.id} label={set.name}>{activeGroups.filter(group => group.set_id === set.id).map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</optgroup>)
-        : activeGroups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>
+        ? data.sets.filter(set => data.setIds.includes(set.id)).map(set => <optgroup key={set.id} label={displayName(set.name, t)}>{activeGroups.filter(group => group.set_id === set.id).map(group => <option key={group.id} value={group.id}>{displayName(group.name, t)}</option>)}</optgroup>)
+        : activeGroups.map(group => <option key={group.id} value={group.id}>{displayName(group.name, t)}</option>)}</select></label>
       <label className="block space-y-2 text-sm"><span>{t('题目')}</span><Textarea required maxLength={4000} value={editor.prompt} onChange={event => setEditor({ ...editor, prompt: event.target.value })}/></label>
       <label className="block space-y-2 text-sm"><span>{t('题目编号')}</span><Input maxLength={40} placeholder="A01" value={editor.code} onChange={event => setEditor({ ...editor, code: event.target.value })}/></label>
       <label className="block space-y-2 text-sm"><span>{t('题目分类')}</span><TypeInput value={editor.question_type} onChange={value => setEditor({ ...editor, question_type: value })}/></label>
@@ -454,7 +454,7 @@ function NameForm({ label, initial, busy, onSave }: { label: string; initial: st
 }
 function GroupEditor({ group, busy, onSave }: { group: PracticeGroup; busy: boolean; onSave: (changes: Record<string, unknown>) => void }) {
   const { t } = useLanguage(); const [name, setName] = useState(group.name), [sortOrder, setSortOrder] = useState(group.sort_order);
-  return <form className="space-y-3 rounded-md border p-3" onSubmit={event => { event.preventDefault(); onSave({ name, sortOrder }); }}><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{group.name} {group.archived ? `· ${t('已归档')}` : ''}</p><Button type="button" variant="ghost" disabled={busy} onClick={() => { if (group.archived || window.confirm(t('归档分类？题目和历史会保留。'))) onSave({ archived: !group.archived }); }}>{t(group.archived ? '恢复' : '归档')}</Button></div><div className="grid grid-cols-[minmax(0,1fr)_5rem] gap-2"><label className="space-y-1 text-sm"><span>{t('分类名称')}</span><Input required maxLength={100} value={name} onChange={event => setName(event.target.value)}/></label><label className="space-y-1 text-sm"><span>{t('排序')}</span><Input type="number" min={0} step={1} required value={sortOrder} onChange={event => setSortOrder(Number(event.target.value))}/></label></div><Button variant="outline" disabled={busy || name === group.name && sortOrder === group.sort_order}>{t('保存')}</Button></form>;
+  return <form className="space-y-3 rounded-md border p-3" onSubmit={event => { event.preventDefault(); onSave({ name, sortOrder }); }}><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{displayName(group.name, t)} {group.archived ? `· ${t('已归档')}` : ''}</p><Button type="button" variant="ghost" disabled={busy} onClick={() => { if (group.archived || window.confirm(t('归档分类？题目和历史会保留。'))) onSave({ archived: !group.archived }); }}>{t(group.archived ? '恢复' : '归档')}</Button></div><div className="grid grid-cols-[minmax(0,1fr)_5rem] gap-2"><label className="space-y-1 text-sm"><span>{t('分类名称')}</span><Input required maxLength={100} value={name} onChange={event => setName(event.target.value)}/></label><label className="space-y-1 text-sm"><span>{t('排序')}</span><Input type="number" min={0} step={1} required value={sortOrder} onChange={event => setSortOrder(Number(event.target.value))}/></label></div><Button variant="outline" disabled={busy || name === group.name && sortOrder === group.sort_order}>{t('保存')}</Button></form>;
 }
 const importInstructionsEnglish = `Convert the supplied material to Weave import text. Output only this format:
 # Category name

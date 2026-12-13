@@ -5,7 +5,7 @@ import { ChevronDown, Circle, Star, Triangle, X, ChevronsDownUp, ChevronsUpDown 
 import { Button } from '../../../components/ui/button';
 import { Checkbox } from '../../../components/ui/checkbox';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { displayCode, fluentProgress, PASS_COUNT, type PracticeGroup, ratingLabels, ratings, type Rating, type PracticeItem } from '../domain';
+import { displayName, displayCode, fluentProgress, PASS_COUNT, type PracticeGroup, ratingLabels, ratings, type Rating, type PracticeItem } from '../domain';
 
 export const ratingIcons = { fluent: Circle, shaky: Triangle, unknown: X };
 export const ratingColors = { fluent: 'text-emerald-700', shaky: 'text-amber-700', unknown: 'text-red-600' };
@@ -35,8 +35,8 @@ export function PracticeList({ items, groups, busy, selected, onOpen, onStar, on
   return <div className="overflow-hidden rounded-lg border bg-card">
     {shown.map((group, index) => {
       const grouped = items.filter(item => item.group_id === group.id), closed = !searching && collapsed.includes(group.id);
-      return <section key={group.id} aria-label={group.name} className="border-b last:border-b-0">
-        <div className="flex items-center bg-muted/40"><button type="button" className="flex min-h-11 min-w-0 flex-1 items-center gap-2 px-4 text-left" aria-expanded={!closed} aria-controls={`practice-group-${group.id}`} onClick={() => { if (!searching) change(closed ? collapsed.filter(id => id !== group.id) : [...collapsed, group.id]); }}><ChevronDown size={14} className={`shrink-0 transition-transform ${closed ? '-rotate-90' : ''}`}/><h2 className="min-w-0 flex-1 break-words text-sm font-semibold">{group.name}</h2><span className="text-xs tabular-nums text-muted-foreground">{grouped.length}</span></button>
+      return <section key={group.id} aria-label={displayName(group.name, t)} className="border-b last:border-b-0">
+        <div className="flex items-center bg-muted/40"><button type="button" className="flex min-h-11 min-w-0 flex-1 items-center gap-2 px-4 text-left" aria-expanded={!closed} aria-controls={`practice-group-${group.id}`} onClick={() => { if (!searching) change(closed ? collapsed.filter(id => id !== group.id) : [...collapsed, group.id]); }}><ChevronDown size={14} className={`shrink-0 transition-transform ${closed ? '-rotate-90' : ''}`}/><h2 className="min-w-0 flex-1 break-words text-sm font-semibold">{displayName(group.name, t)}</h2><span className="text-xs tabular-nums text-muted-foreground">{grouped.length}</span></button>
           {index === 0 && <Button variant="ghost" size="icon" className="mr-2 h-8 w-8 text-muted-foreground" aria-label={t(allClosed ? '全部展开' : '全部折叠')} title={t(allClosed ? '全部展开' : '全部折叠')} disabled={searching} onClick={() => change(allClosed ? collapsed.filter(id => !shown.some(group => group.id === id)) : [...new Set([...collapsed, ...shown.map(group => group.id)])])}>{allClosed ? <ChevronsUpDown size={15}/> : <ChevronsDownUp size={15}/>}</Button>}</div>
         <ul id={`practice-group-${group.id}`} hidden={closed} className="divide-y">{grouped.map(item => {
           const controls = !selected && active === item.id;

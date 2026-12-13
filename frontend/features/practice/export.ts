@@ -1,4 +1,5 @@
 import { FLUENT_GAP_HOURS, FLUENT_POINTS, PASS_SCORE, fluentProgress, scoredFluentCount, questionCode, ratingLabels, studyDay, type Attempt, type PracticeGroup, type PracticeItem, type PracticeSet } from './domain.ts';
+import { demoMode } from '../../shared/demo.ts';
 
 export type PracticeExportSnapshot = {
   schema_version: 1; exported_at: string; scope: 'current' | 'all'; timezone: 'Asia/Tokyo'; study_day_boundary: '04:00'; numbering_last_allocated: number;
@@ -64,8 +65,20 @@ const japanese: typeof chinese = {
   variantOutline: '企業版の要点：', variantScript: '企業版の回答例：', variantMetadata: '企業版のメタデータ：',
 };
 
-export function exportMarkdown(snapshot: PracticeExportSnapshot, language: 'zh-CN' | 'ja' = 'zh-CN'): string {
-  const words = language === 'ja' ? japanese : chinese;
+// The demo build presents companies as quiz tournaments, so its export uses the same words.
+const chineseDemo: typeof chinese = { ...chinese, title: 'Weave 问答练习题库完整导出',
+  companies: '赛事清单', companiesGuide: '每场赛事一份清单。清单里的题有赛事版时用赛事版（自己的要点、参考稿和练习记录），否则用通用回答。赛事版的记录不计入通用回答的进度。',
+  company: '赛事', companyMetadata: '赛事元数据：',
+  variant: (label, removed, count, score) => `${label}：赛事版${removed}；共练 ${count} 次；流畅进度 ${score}/${PASS_SCORE}`,
+  variantOutline: '赛事版关键词提示：', variantScript: '赛事版参考稿：', variantMetadata: '赛事版元数据：' };
+const japaneseDemo: typeof chinese = { ...japanese, title: 'Weave クイズ練習データの完全エクスポート',
+  companies: '大会のリスト', companiesGuide: '大会ごとに1つのリストがあります。リスト内の質問に大会用の回答がある場合はそれ（専用の要点、回答例、練習記録）を、ない場合は共通の回答を使います。大会用の回答の記録は共通の回答の進捗に含みません。',
+  company: '大会', companyMetadata: '大会のメタデータ：',
+  variant: (label, removed, count, score) => `${label}：大会用${removed}／練習 ${count}回／スムーズ進捗 ${score}/${PASS_SCORE}`,
+  variantOutline: '大会用の要点：', variantScript: '大会用の回答例：', variantMetadata: '大会用のメタデータ：' };
+
+export function exportMarkdown(snapshot: PracticeExportSnapshot, language: 'zh-CN' | 'ja' = 'zh-CN', demo = demoMode): string {
+  const words = language === 'ja' ? (demo ? japaneseDemo : japanese) : (demo ? chineseDemo : chinese);
   const day = studyDay(new Date(snapshot.exported_at)), attempts = new Map<string, PracticeExportSnapshot['attempts']>();
   for (const attempt of snapshot.attempts) {
     const key = attempt.variant_id ? `variant:${attempt.variant_id}` : attempt.item_id;

@@ -9,7 +9,7 @@ import { Input } from '../../../components/ui/input';
 import { Textarea } from '../../../components/ui/textarea';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
 import { unreachable } from '../../../shared/network';
-import { companyProgress, daysBetween, displayCode, fluentProgress, type CompanyItem, type Dashboard, type PracticeCompany, type PracticeInterview, type PracticeItem } from '../domain';
+import { displayName, companyProgress, daysBetween, displayCode, fluentProgress, type CompanyItem, type Dashboard, type PracticeCompany, type PracticeInterview, type PracticeItem } from '../domain';
 import { ProgressDots } from './PracticeViews';
 
 type Mutate = (body: Record<string, unknown>) => Promise<unknown>;
@@ -61,7 +61,7 @@ export function CompanyDetail({ data, company, busy, onBack, onMutate, onStart, 
   const rows = data.companyItems.filter(row => row.company_id === company.id);
   const { passed, total } = companyProgress(rows), open = rows.filter(row => fluentProgress(row).status !== 'passed');
   const interviews = data.interviews.filter(interview => !interview.archived && interview.company_id === company.id && interview.day >= today).sort((a, b) => a.day.localeCompare(b.day));
-  const groups = [...new Map(rows.map(row => [row.group_id, row.group_name])).entries()];
+  const groups = [...new Map(rows.map(row => [row.group_id, displayName(row.group_name, t)])).entries()];
   const remove = (row: CompanyItem) => { if (window.confirm(t('从这家公司的清单移出？题目和练习记录都会保留。'))) void onMutate({ action: 'company_items', mode: 'remove', companyId: company.id, itemIds: [row.id] }); };
   return <div className="space-y-4">
     <div className="flex min-w-0 items-center gap-1">
