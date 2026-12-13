@@ -35,7 +35,7 @@ export function LanguageSwitcher() {
   const { language, setLanguage, t } = useLanguage();
   return <div role="group" aria-label={t('界面语言')} className="inline-flex h-9 shrink-0 items-center rounded-md border border-input bg-background p-0.5 text-sm">
     {languages.map(option => <button key={option} type="button" lang={option} aria-pressed={language === option} aria-label={names[option].label}
-      className={`h-full rounded px-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${language === option ? 'bg-accent font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+      className={`h-full whitespace-nowrap rounded px-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${language === option ? 'bg-accent font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
       onClick={() => setLanguage(option)}>{names[option].short}</button>)}
   </div>;
 }

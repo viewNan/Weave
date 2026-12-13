@@ -1,12 +1,11 @@
-import { identifier, MAX_SCRIPT, normalized, PracticeError, resolveCodeList, revision, scoredFluentCount, text, type Attempt, type CompanyItem, type PracticeCompany } from './domain.ts';
+import { COMPANY_SET_NAME, OWN_GROUP_SUFFIX, identifier, MAX_SCRIPT, normalized, PracticeError, resolveCodeList, revision, scoredFluentCount, text, type Attempt, type CompanyItem, type PracticeCompany } from './domain.ts';
 import type { PracticeDatabase, Statement } from './service.ts';
 
 type Input = Record<string, unknown>;
-const COMPANY_SET_NAME = '企业专用题库';
 const conflict = () => new PracticeError('数据已在其他设备更新，请刷新后重试。', 409);
 const companyKey = (name: string) => normalized(name).toLocaleLowerCase();
 /** The company's own category in the company bank. */
-export const ownGroupName = (company: string) => `${company}｜专属`;
+export const ownGroupName = (company: string) => `${company}${OWN_GROUP_SUFFIX}`;
 
 /** Progress columns for one answer: the shared answer when `variant` is NULL, otherwise that variant. */
 function progressColumns(variant: string) {

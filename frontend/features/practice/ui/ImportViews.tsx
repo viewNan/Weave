@@ -7,7 +7,7 @@ import { Button } from '../../../components/ui/button';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
 import { unreachable } from '../../../shared/network';
 import { dateLocale } from '../../../shared/i18n/messages';
-import { questionCode, type ImportChange, type ImportFields, type ImportRecord } from '../domain';
+import { displayName, questionCode, type ImportChange, type ImportFields, type ImportRecord } from '../domain';
 
 const fieldLabels: Record<keyof ImportFields, string> = { question_type: '题目分类', group: '大分类', prompt: '题目', outline: '关键词提示', code: '展示编号 code', script: '参考稿', reference_url: '参考链接' };
 
@@ -49,10 +49,10 @@ export function ImportHistory({ endpoint }: { endpoint: string }) {
   if (error) return <p role="alert" className="text-sm text-destructive">{t(error)}</p>;
   if (selected) return <>
     <Button variant="ghost" className="h-11" onClick={() => setSelected(null)}><ArrowLeft size={15}/>{t('全部导入记录')}</Button>
-    <div><p className="text-sm font-medium">{dateTime(selected.created_at)} · {selected.set_name}</p><p className="text-xs text-muted-foreground">{summary(selected)}</p></div>
+    <div><p className="text-sm font-medium">{dateTime(selected.created_at)} · {displayName(selected.set_name, t)}</p><p className="text-xs text-muted-foreground">{summary(selected)}</p></div>
     {changes ? <ChangeList changes={changes}/> : <p className="text-sm">{t('加载中…')}</p>}
   </>;
   if (!records) return <p className="text-sm">{t('加载中…')}</p>;
   if (!records.length) return <p className="text-sm text-muted-foreground">{t('还没有导入记录。')}</p>;
-  return <><p className="text-xs text-muted-foreground">{t('保存最近的导入及改前改后内容；显示最近 100 次。')}</p><ul className="divide-y rounded-md border">{records.map(record => <li key={record.id}><button type="button" className="block min-h-14 w-full px-3 py-2 text-left hover:bg-muted/40" onClick={() => setSelected(record)}><span className="block text-sm font-medium">{dateTime(record.created_at)} · {record.set_name}</span><span className="block text-xs text-muted-foreground">{summary(record)}</span></button></li>)}</ul></>;
+  return <><p className="text-xs text-muted-foreground">{t('保存最近的导入及改前改后内容；显示最近 100 次。')}</p><ul className="divide-y rounded-md border">{records.map(record => <li key={record.id}><button type="button" className="block min-h-14 w-full px-3 py-2 text-left hover:bg-muted/40" onClick={() => setSelected(record)}><span className="block text-sm font-medium">{dateTime(record.created_at)} · {displayName(record.set_name, t)}</span><span className="block text-xs text-muted-foreground">{summary(record)}</span></button></li>)}</ul></>;
 }

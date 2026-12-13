@@ -9,7 +9,7 @@ import { Input } from '../../../components/ui/input';
 import { TabsList, TabsTrigger } from '../../../components/ui/tabs';
 import { Textarea } from '../../../components/ui/textarea';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { addDays, daysBetween, displayCode, fluentProgress, parseCodeList, planGroupIds, planItems, studyDay, type Dashboard, type PracticeGroup, type PracticeInterview, type PracticeCompany, type PracticeItem, type PracticePlan } from '../domain';
+import { displayName, addDays, daysBetween, displayCode, fluentProgress, parseCodeList, planGroupIds, planItems, studyDay, type Dashboard, type PracticeGroup, type PracticeInterview, type PracticeCompany, type PracticeItem, type PracticePlan } from '../domain';
 
 type Mutate = (body: Record<string, unknown>) => Promise<unknown>;
 export type PlanPrefill = { groupIds: string[]; source: string };
@@ -139,7 +139,7 @@ function NewPlan({ data, items, groups, busy, prefill, onMutate, onSaved }: {
   const [day, setDay] = useState(addDays(today, 1)), [title, setTitle] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set(prefill?.groupIds ?? [])), [source, setSource] = useState(prefill?.source ?? '');
   const count = planItems({ group_ids: JSON.stringify([...picked]), source }, items, groups).length;
-  const pickedNames = groups.filter(group => picked.has(group.id)).map(group => group.name);
+  const pickedNames = groups.filter(group => picked.has(group.id)).map(group => displayName(group.name, t));
   // When each module was last practised and when it is next planned.
   const lastDay = (groupId: string) => items.filter(item => item.group_id === groupId && item.last_rated_at).map(item => studyDay(new Date(item.last_rated_at!))).sort().at(-1);
   const nextDay = (groupId: string) => data.plans.filter(plan => !plan.done && plan.day >= today && planGroupIds(plan).includes(groupId)).map(plan => plan.day).sort()[0];
@@ -155,7 +155,7 @@ function NewPlan({ data, items, groups, busy, prefill, onMutate, onSaved }: {
     <div className="max-h-72 divide-y overflow-y-auto rounded-md border">{groups.map(group => { const last = lastDay(group.id), next = nextDay(group.id);
       return <label key={group.id} className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-accent">
         <Checkbox checked={picked.has(group.id)} onChange={() => setPicked(current => { const copy = new Set(current); if (!copy.delete(group.id)) copy.add(group.id); return copy; })}/>
-        <span className="min-w-0 flex-1 truncate">{group.name}</span>
+        <span className="min-w-0 flex-1 truncate">{displayName(group.name, t)}</span>
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{[last && t('上次 {0}', shortDay(last)), next && t('已排 {0}', shortDay(next))].filter(Boolean).join(' · ')}</span>
       </label>; })}</div>
     <details open={!!prefill?.source} className="text-sm"><summary className="cursor-pointer py-1 text-xs text-muted-foreground">{t('更多选项')}</summary>

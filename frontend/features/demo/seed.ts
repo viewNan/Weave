@@ -1,5 +1,5 @@
 // Fictional data for the company demo, rebuilt every day relative to "today".
-// Everything here is invented: the person, the experiences and the companies (marked 架空).
+// Everything here is invented: a trivia-quiz study bank, its practice history and the tournaments (marked 架空).
 import { addDays, normalized, studyDay } from '../practice/domain.ts';
 import { todayJst } from '../morning-brief/server/jst-date.ts';
 
@@ -8,81 +8,82 @@ export type SeedStatement = { sql: string; values: (string | number | null)[] };
 type Item = { code: string; prompt: string; type?: string; outline: string; script?: string; starred?: boolean };
 type Group = { id: string; name: string; items: Item[] };
 
-// Question types use the app's built-in values, so each interface language shows its own label.
-const EXPERIENCE = '经历行动型', CHOICE = '判断选择型', PRESSURE = '质询压力型', HYPOTHESIS = '观点假设型';
+// Question types are free text, written as quiz styles so they read the same in every export.
+const RECALL = '一問一答', CHOICE = '選択問題', TRICK = 'ひっかけ問題', REASONING = '推理・連想';
 
 export const demoGroups: Group[] = [
-  { id: 'demo-group-intro', name: '自己紹介・自己PR', items: [
-    { code: 'A01', prompt: '1分程度で自己紹介をお願いします。', starred: true,
-      outline: '大学院・研究テーマ（倉庫の作業経路）\n強み：仕組みで課題を解決する\nカフェの新人教育マニュアル\n入社後に活かしたいこと',
-      script: '〇〇大学大学院 情報科学研究科の修士2年、デモ太郎と申します。研究では、物流倉庫でのピッキング作業の経路を最適化し、作業時間を短くする方法を検討しています。\n\nアルバイト先のカフェでは、新人教育のマニュアルを作り直し、独り立ちまでの期間を3週間から2週間に短縮しました。\n\n貴社では、現場の課題を丁寧に聞き取り、仕組みで解決するエンジニアとして貢献したいと考えています。本日はよろしくお願いいたします。' },
-    { code: 'A02', prompt: 'あなたの強みを教えてください。', type: EXPERIENCE, starred: true,
-      outline: '結論：課題を仕組みで解決する力\nカフェの新人教育マニュアル\n教育期間 3週間→2週間\n再現性：研究でも同じ進め方',
-      script: '私の強みは、目の前の課題を仕組みで解決できることです。\n\nアルバイト先のカフェでは、新人が覚えることが多く、教える人によって内容がばらばらでした。そこで先輩10名に聞き取りを行い、業務を「最初の1週間で覚えること」と「慣れてから覚えること」に分けたマニュアルを作りました。\n\nその結果、新人が独り立ちするまでの期間が3週間から2週間に短くなりました。仕事でも、関係者の声を集めて仕組みに落とし込むことで貢献したいです。' },
-    { code: 'A03', prompt: 'あなたの弱みは何ですか。', type: PRESSURE,
-      outline: '慎重すぎて着手が遅れることがある\n対策：期限を細かく区切り、早めに相談\n改善例：研究の中間発表で前倒し提出' },
-    { code: 'A04', prompt: '周りからはどんな人だと言われますか。',
-      outline: '「話しやすい調整役」\n根拠：学園祭実行委員で部署間の連絡役\n自分の意識：相手の立場で考える' },
+  { id: 'demo-group-space', name: '宇宙', items: [
+    { code: 'A01', prompt: '太陽系でいちばん大きな惑星は何ですか。', type: RECALL, starred: true,
+      outline: '答え：木星\n直径は地球の約11倍\n主に水素とヘリウムのガスでできている\n大赤斑という巨大な嵐がある',
+      script: '答えは木星です。\n\n直径は地球の約11倍もあり、主に水素とヘリウムのガスでできています。\n\n表面には「大赤斑」と呼ばれる巨大な嵐があり、地球がすっぽり入るほどの大きさです。' },
+    { code: 'A02', prompt: '月は地球のまわりを約何日で一周しますか。', type: CHOICE, starred: true,
+      outline: '答え：約27.3日\n満ち欠けの周期（約29.5日）とは別\n地球も太陽のまわりを動いているので差が出る',
+      script: '答えは約27.3日です。\n\n一方、新月から次の新月までの満ち欠けの周期は約29.5日です。\n\n月が一周するあいだに地球も太陽のまわりを進むため、同じ形に戻るまで少し長くかかります。' },
+    { code: 'A03', prompt: '「夜空でいちばん明るい恒星は北極星である」。正しいですか。', type: TRICK,
+      outline: '答え：間違い\nいちばん明るい恒星はシリウス（おおいぬ座）\n北極星は真北にあってほとんど動かないことで有名\n明るさは2等星ほど' },
+    { code: 'A04', prompt: 'もし月がなくなったら、地球ではどんな変化が起きると考えられますか。', type: REASONING,
+      outline: '潮の満ち引きが小さくなる（太陽の分は残る）\n地軸の傾きが不安定になるおそれ\n月明かりのない、暗い夜になる' },
   ] },
-  { id: 'demo-group-gakuchika', name: 'ガクチカ', items: [
-    { code: 'B01', prompt: '学生時代に最も力を入れたことは何ですか。', type: EXPERIENCE, starred: true,
-      outline: '学園祭実行委員会の受付改善\n課題：入場待ち最大40分\n工夫：事前登録フォームとQRコード受付\n結果：待ち時間を10分以内に',
-      script: '学園祭実行委員会で、来場者受付の改善に力を入れました。\n\n前年は受付が紙の名簿だったため、ピーク時には最大40分の待ち時間が発生していました。私は事前登録フォームとQRコードでの受付を提案し、委員5名でテスト運用を3回重ねました。\n\n当日は待ち時間を10分以内に抑えられ、来場者アンケートの満足度も前年より上がりました。新しい仕組みを周囲と一緒に定着させる大切さを学びました。' },
-    { code: 'B02', prompt: 'その取り組みで一番苦労したことは何ですか。', type: EXPERIENCE,
-      outline: '紙の受付に慣れた先輩の反対\n小さく試して数字で示した\n不安点をFAQにまとめた' },
-    { code: 'B03', prompt: 'チームで意見が対立したとき、どのように対応しましたか。', type: CHOICE,
-      outline: '結論：目的に立ち返って判断基準をそろえた\n例：受付方式をめぐる対立\n双方の案を比較表にした' },
-    { code: 'B04', prompt: '失敗した経験と、そこから学んだことを教えてください。', type: PRESSURE,
-      outline: '研究の実験計画が甘く、データを取り直した\n原因：前提の確認不足\n学び：最初にレビューを依頼する' },
+  { id: 'demo-group-animals', name: '動物', items: [
+    { code: 'B01', prompt: 'キリンの首の骨の数は、人間と比べて多いですか、少ないですか。', type: CHOICE, starred: true,
+      outline: '答え：同じ（7個）\nほとんどの哺乳類は首の骨が7個\nキリンは1個1個がとても長い',
+      script: '答えは「同じ」です。\n\nキリンも人間も、首の骨は7個です。ほとんどの哺乳類で、首の骨の数は7個と決まっています。\n\nキリンの首が長いのは、骨の数が多いからではなく、1個1個の骨がとても長いからです。' },
+    { code: 'B02', prompt: '「ジャイアントパンダは食肉目（ネコ目）の仲間である」。正しいですか。', type: TRICK,
+      outline: '答え：正しい\n分類上はクマ科で、食肉目に入る\n実際に食べているのはほとんどが竹\n「偽の親指」で竹をつかむ' },
+    { code: 'B03', prompt: 'タコの心臓はいくつありますか。', type: RECALL,
+      outline: '答え：3つ\nえら用に2つ、全身用に1つ\n血は青い（銅を含む色素のため）' },
+    { code: 'B04', prompt: '野生のペンギンが暮らしているのは、北極と南極のどちら側ですか。', type: CHOICE,
+      outline: '答え：南極側（南半球）\n北極には野生のペンギンはいない\nガラパゴスペンギンは赤道近くにも住む' },
   ] },
-  { id: 'demo-group-research', name: '研究', items: [
-    { code: 'C01', prompt: '研究内容を専門外の人にも分かるように説明してください。', starred: true,
-      outline: '倉庫で商品を集める「ピッキング」\n歩く距離が作業時間の大半\n注文の組み合わせから回る順番を計算\nシミュレーションで歩行距離 約15%短縮',
-      script: '物流倉庫では、注文された商品を棚から集める「ピッキング」という作業があり、その時間の大半は歩いている時間です。\n\n私の研究では、注文の組み合わせから効率のよい回り方を計算する方法を作り、シミュレーションで比べました。その結果、従来の方法より歩く距離を約15%短くできました。\n\n現在は、実際の倉庫に近い条件でも効果が出るかを検証しています。' },
-    { code: 'C02', prompt: 'なぜその研究テーマを選んだのですか。', type: CHOICE,
-      outline: 'アルバイトで物流センターの短期勤務\n現場の非効率を実感\n情報技術で現場を楽にしたい' },
-    { code: 'C03', prompt: '実験の条件が限られていて、結果に偏りがあるのではありませんか。', type: PRESSURE,
-      outline: 'まず限界を認める：条件は3パターンのみ\n理由：公開データの制約\n対策：条件を増やした追加検証を進行中' },
-    { code: 'C04', prompt: '研究で得た力を、仕事でどう活かしますか。', type: HYPOTHESIS,
-      outline: '仮説→検証→改善のサイクル\n数字で効果を示す習慣\nお客様への提案に活かす' },
+  { id: 'demo-group-japan', name: '日本の文化', items: [
+    { code: 'C01', prompt: '日本でいちばん高い山は富士山です。では、2番目に高い山はどこですか。', type: RECALL, starred: true,
+      outline: '答え：北岳（山梨県）\n標高は3,193m\n南アルプスにある',
+      script: '答えは山梨県の北岳です。\n\n標高は3,193メートルで、南アルプスにあります。\n\n富士山（3,776メートル）ほど有名ではありませんが、高山植物が豊かな山として知られています。' },
+    { code: 'C02', prompt: '「和食」がユネスコの無形文化遺産に登録されたのは何年ですか。', type: RECALL,
+      outline: '答え：2013年\n正式名は「和食；日本人の伝統的な食文化」\n季節感や年中行事とのつながりが評価された' },
+    { code: 'C03', prompt: '「節分に豆をまくのは、鬼を家に招き入れるためである」。正しいですか。', type: TRICK,
+      outline: '答え：間違い\n「鬼は外、福は内」で鬼を追い払い、福を呼ぶ\n年の数（または一つ多く）豆を食べる地域も多い' },
+    { code: 'C04', prompt: '「いただきます」には、どんな気持ちが込められていると言われますか。', type: REASONING,
+      outline: '食材の命をいただくことへの感謝\n作ってくれた人、育ててくれた人への感謝\n食事を始める合図' },
   ] },
-  { id: 'demo-group-motivation', name: '志望動機・キャリア', items: [
-    { code: 'D01', prompt: '当社を志望する理由を教えてください。', starred: true,
-      outline: '業界：現場の課題をITで解決したい\n企業の特徴：現場に入り込む開発スタイル\n自分の経験との接点：受付改善・研究' },
-    { code: 'D02', prompt: 'IT業界を選んだ理由は何ですか。', type: CHOICE,
-      outline: '仕組みで多くの人を助けられる\n受付改善での実感\n他業界と比べた理由' },
-    { code: 'D03', prompt: '5年後、10年後にどうなっていたいですか。', type: HYPOTHESIS,
-      outline: '5年後：要件定義から任されるエンジニア\n10年後：チームを率いて現場改善を提案\nそのための学習計画' },
-    { code: 'D04', prompt: '他社の選考状況を教えてください。', type: PRESSURE,
-      outline: '正直に、ただし社名は必要な範囲で\n軸が一貫していることを伝える\n貴社が第一志望である理由' },
+  { id: 'demo-group-world', name: '世界と地理', items: [
+    { code: 'D01', prompt: 'オーストラリアの首都はどこですか。', type: RECALL, starred: true,
+      outline: '答え：キャンベラ\nシドニーやメルボルンではない\n首都にするために計画的につくられた都市',
+      script: '答えはキャンベラです。\n\nシドニーやメルボルンと答えたくなりますが、首都はキャンベラです。\n\n2つの大都市が首都の座を争ったため、その間に新しく計画してつくられた都市です。' },
+    { code: 'D02', prompt: '世界でいちばん面積が小さい国はどこですか。', type: RECALL,
+      outline: '答え：バチカン市国\n面積は1平方キロメートルにも満たない\nイタリアのローマ市内にある' },
+    { code: 'D03', prompt: '「世界でいちばん人口が多い国は中国である」。今も正しいですか。', type: TRICK,
+      outline: '答え：今は違うとされる\n国連の推計では、2023年にインドが中国を上回った\n数字は推計で、年によって変わる' },
+    { code: 'D04', prompt: '日本と時差が少ない国と大きい国、旅行するならどちらが楽だと思いますか。', type: REASONING,
+      outline: '時差が少ないほど体が慣れやすい\n東向きの移動は時差ぼけになりやすいと言われる\n到着後は日光を浴びて体内時計を合わせる' },
   ] },
-  { id: 'demo-group-questions', name: '逆質問', items: [
-    { code: 'E01', prompt: '最後に何か質問はありますか。',
-      outline: '若手が最初に任される仕事\n活躍している社員の共通点\nチームでの技術共有の方法' },
-    { code: 'E02', prompt: '入社後の研修や配属について質問する', type: HYPOTHESIS,
-      outline: '研修期間と内容\n配属の決まり方\n入社前に学んでおくべきこと' },
+  { id: 'demo-group-food', name: '食べもの', items: [
+    { code: 'E01', prompt: 'トマトは野菜ですか、果物ですか。', type: CHOICE,
+      outline: '答え：日本の農林水産省の分類では野菜\n植物学的には「果実」にあたる\n立場によって答えが変わる問題' },
+    { code: 'E02', prompt: 'わさびを食べたときのツーンとする辛さは、主にどこで感じますか。', type: CHOICE,
+      outline: '答え：鼻\n辛みの成分が揮発して鼻に抜ける\n唐辛子の辛さは主に舌で感じる' },
   ] },
-  { id: 'demo-group-drill', name: '即答ドリル', items: [
-    { code: 'F01', prompt: '最近気になったニュースは何ですか。', outline: '結論→理由→自分の考え（30秒）' },
-    { code: 'F02', prompt: 'ストレス解消法を教えてください。', outline: '週末の散歩と写真\n切り替えの工夫' },
-    { code: 'F03', prompt: 'チームではどんな役割を担うことが多いですか。', outline: '調整役\n具体例を一つ' },
-    { code: 'F04', prompt: '休日は何をして過ごしていますか。', outline: '写真散歩\n自炊\n学びにつながる点' },
+  { id: 'demo-group-drill', name: '早押しドリル', items: [
+    { code: 'F01', prompt: '1年でいちばん昼の時間が長い日を何と言いますか。', outline: '夏至（北半球では6月21日ごろ）' },
+    { code: 'F02', prompt: '富士山がまたがっている2つの県はどこですか。', outline: '静岡県と山梨県' },
+    { code: 'F03', prompt: '「猫に小判」とは、どういう意味ですか。', outline: '価値の分からない人に貴重なものを与えても役に立たない' },
+    { code: 'F04', prompt: '日本では、虹は何色と言われることが多いですか。', outline: '7色（赤・橙・黄・緑・青・藍・紫）' },
   ] },
 ];
 
 /** Practice history per question code: one rating per entry, d = days before today. */
 const history: Record<string, [d: number, rating: 'fluent' | 'shaky' | 'unknown', note?: string][]> = {
-  A01: [[9, 'shaky', '結論までが長い'], [8, 'fluent'], [6, 'fluent'], [4, 'fluent'], [2, 'fluent'], [0, 'fluent', '時間内に話せた']],
-  A02: [[8, 'shaky'], [6, 'fluent'], [3, 'fluent'], [1, 'fluent', '数字を入れて話せた']],
-  A03: [[7, 'unknown', '対策の具体例が出てこない'], [5, 'shaky'], [2, 'shaky']],
+  A01: [[9, 'shaky', '説明が長くなった'], [8, 'fluent'], [6, 'fluent'], [4, 'fluent'], [2, 'fluent'], [0, 'fluent', '大赤斑まで言えた']],
+  A02: [[8, 'shaky'], [6, 'fluent'], [3, 'fluent'], [1, 'fluent', '29.5日との違いも説明できた']],
+  A03: [[7, 'unknown', 'シリウスの名前が出てこない'], [5, 'shaky'], [2, 'shaky']],
   A04: [[4, 'fluent'], [1, 'shaky']],
   B01: [[9, 'shaky'], [7, 'fluent'], [5, 'fluent'], [3, 'fluent'], [1, 'fluent'], [0, 'fluent']],
-  B02: [[6, 'shaky', '反対意見への対応を具体的に'], [2, 'fluent']],
+  B02: [[6, 'shaky', '分類と食べ物を分けて考える'], [2, 'fluent']],
   B03: [[5, 'unknown'], [3, 'shaky']],
   B04: [[4, 'shaky']],
-  C01: [[8, 'shaky', '専門用語を減らす'], [6, 'shaky'], [4, 'fluent'], [2, 'fluent'], [0, 'shaky', '15%の根拠を一言で']],
+  C01: [[8, 'shaky', '標高の数字を覚える'], [6, 'shaky'], [4, 'fluent'], [2, 'fluent'], [0, 'shaky', '3,193mが出てこなかった']],
   C02: [[3, 'fluent']],
-  C03: [[5, 'unknown', '限界を認める一言から'], [2, 'unknown'], [0, 'shaky']],
+  C03: [[5, 'unknown', '問題文を最後まで聞く'], [2, 'unknown'], [0, 'shaky']],
   D01: [[7, 'shaky'], [4, 'shaky'], [1, 'fluent']],
   D02: [[6, 'fluent'], [2, 'fluent']],
   D03: [[3, 'shaky']],
@@ -111,12 +112,12 @@ const candidates = (offset: number) => [
 ].map(item => Object.fromEntries(Object.entries(item).filter(([, value]) => value !== undefined)));
 
 const studyItems: [id: string, title: string, type: 'work' | 'study' | 'relax', minutes: number][] = [
-  ['demo-study-es', 'エントリーシートの見直し', 'work', 60], ['demo-study-interview', '面接の音読練習', 'study', 45],
-  ['demo-study-spi', 'SPI 非言語の問題演習', 'study', 40], ['demo-study-research', '研究データの整理', 'work', 90],
+  ['demo-study-cards', '問題カードを作る', 'work', 60], ['demo-study-buzzer', 'クイズの早押し練習', 'study', 45],
+  ['demo-study-capitals', '世界の首都を覚える', 'study', 40], ['demo-study-stars', '星座の図鑑を読む', 'work', 90],
   ['demo-study-walk', '散歩', 'relax', 15], ['demo-study-tea', 'お茶を淹れる', 'relax', 10],
 ];
 const studySuggestions: [id: string, title: string, type: 'work' | 'study' | 'relax', minutes: number][] = [
-  ['demo-suggest-company', '企業研究', 'work', 45], ['demo-suggest-japanese', 'ビジネス日本語の練習', 'study', 30],
+  ['demo-suggest-museum', '博物館のサイトを見て回る', 'work', 45], ['demo-suggest-proverbs', 'ことわざを覚える', 'study', 30],
   ['demo-suggest-stretch', 'ストレッチ', 'relax', 10], ['demo-suggest-music', '音楽を聴く', 'relax', 15],
 ];
 
@@ -142,7 +143,10 @@ export function demoSeedStatements(now = new Date()): SeedStatement[] {
   // The marker lets the daily reset recognise this database; production never has it.
   add('INSERT INTO practice_settings (key,value) VALUES (?,?)', DEMO_MARKER, day);
   add("INSERT INTO practice_settings (key,value) VALUES ('daily_goal','5')");
-  add('INSERT INTO practice_sets (id,name,created_at) VALUES (?,?,?)', 'demo-set', '就活 面接対策', addDays(day, -30) + 'T00:00:00.000Z');
+  add('INSERT INTO practice_sets (id,name,created_at) VALUES (?,?,?)', 'demo-set', '雑学クイズ', addDays(day, -30) + 'T00:00:00.000Z');
+  // The bank for tournament-only questions, named here so the app never creates one with its built-in (Chinese) name.
+  add('INSERT INTO practice_sets (id,name,created_at) VALUES (?,?,?)', 'demo-tournament-set', '大会専用の質問セット', addDays(day, -30) + 'T00:00:01.000Z');
+  add("INSERT INTO practice_settings (key,value) VALUES ('company_set_id',?)", 'demo-tournament-set');
   demoGroups.forEach((group, groupIndex) => {
     add('INSERT INTO practice_groups (id,set_id,name,name_key,sort_order) VALUES (?,?,?,?,?)', group.id, 'demo-set', group.name, normalized(group.name), groupIndex);
     group.items.forEach((item, itemIndex) => add(
@@ -162,27 +166,28 @@ export function demoSeedStatements(now = new Date()): SeedStatement[] {
 
   // Code lists use own codes; the app converts them to Q-numbers on first read.
   const plans: [id: string, offset: number, title: string, source: string, done: number][] = [
-    ['demo-plan-yesterday', -1, '志望動機を声に出して確認', 'D01\nD02', 1],
-    ['demo-plan-today-1', 0, '一次面接の定番を仕上げる', 'A01\nA02\nB01', 0],
-    ['demo-plan-today-2', 0, '研究の深掘り質問に備える', 'C01\nC03', 0],
-    ['demo-plan-tomorrow', 1, '逆質問を3つに絞る', 'E01\nE02', 0],
+    ['demo-plan-yesterday', -1, '世界の首都を声に出して確認', 'D01\nD02', 1],
+    ['demo-plan-today-1', 0, '宇宙と動物の定番を仕上げる', 'A01\nA02\nB01', 0],
+    ['demo-plan-today-2', 0, 'ひっかけ問題に強くなる', 'A03\nC03', 0],
+    ['demo-plan-tomorrow', 1, '食べものクイズを2問おさらい', 'E01\nE02', 0],
   ];
   for (const [id, offset, title, source, done] of plans) add('INSERT INTO practice_plans (id,day,title,group_ids,source,done,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)', id, addDays(day, offset), title, '[]', source, done, iso, iso);
-  const interviews: [id: string, company: string, stage: string, offset: number, source: string, note: string][] = [
-    ['demo-interview-1', 'ハルカゼ・データラボ株式会社', '一次面接', 3, 'A01\nB01\nD01\nE01', '※架空の企業です。Webアプリ開発職、オンライン30分。'],
-    ['demo-interview-2', 'ミナモ精機株式会社', '二次面接', 8, 'C01\nC03\nD02\nB03', '※架空の企業です。生産管理システムの社内SE、対面45分。'],
-    ['demo-interview-3', 'ツムギ物流テック株式会社', '最終面接', 15, 'D03\nA03\nD04\nE02', '※架空の企業です。役員面接、志望度と将来像を確認。'],
+  // Quiz tournaments use the schedule tables; each becomes a tournament list on the first read.
+  const tournaments: [id: string, name: string, round: string, offset: number, source: string, note: string][] = [
+    ['demo-tournament-1', 'ほしぞらクイズカップ', '予選', 3, 'A01\nA02\nA03\nA04', '※架空の大会です。テーマは宇宙、オンラインで30分。'],
+    ['demo-tournament-2', 'どうぶつ博士選手権', '準決勝', 8, 'B01\nB02\nB03\nB04', '※架空の大会です。動物の豆知識を会場で早押し。'],
+    ['demo-tournament-3', 'にっぽん文化オープン', '決勝', 15, 'C01\nC02\nC03\nC04\nD01', '※架空の大会です。日本の文化と地理、筆記と早押しの2部構成。'],
   ];
-  for (const [id, company, stage, offset, source, note] of interviews) add('INSERT INTO practice_interviews (id,company,stage,day,source,note,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)', id, company, stage, addDays(day, offset), source, note, iso, iso);
-  add('INSERT INTO practice_templates (id,name,source,created_at,updated_at) VALUES (?,?,?,?,?)', 'demo-template-1', '一次面接の定番', 'A01\nA02\nB01\nD01\nE01', iso, iso);
-  add('INSERT INTO practice_templates (id,name,source,created_at,updated_at) VALUES (?,?,?,?,?)', 'demo-template-2', '研究の深掘り', 'C01\nC02\nC03\nC04', iso, iso);
+  for (const [id, name, round, offset, source, note] of tournaments) add('INSERT INTO practice_interviews (id,company,stage,day,source,note,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)', id, name, round, addDays(day, offset), source, note, iso, iso);
+  add('INSERT INTO practice_templates (id,name,source,created_at,updated_at) VALUES (?,?,?,?,?)', 'demo-template-1', '宇宙の定番', 'A01\nA02\nA03\nA04', iso, iso);
+  add('INSERT INTO practice_templates (id,name,source,created_at,updated_at) VALUES (?,?,?,?,?)', 'demo-template-2', 'ひっかけ問題セット', 'A03\nB02\nC03\nD03', iso, iso);
 
   // Activity roulette.
   studyItems.forEach(([id, title, type, minutes], index) => add('INSERT INTO study_items (id,title,activity_type,planned_duration_minutes,enabled,sort_order,created_at,updated_at) VALUES (?,?,?,?,1,?,?,?)', id, title, type, minutes, index, iso, iso));
   studySuggestions.forEach(([id, title, type, minutes], index) => add('INSERT INTO study_suggestions (id,title,activity_type,planned_duration_minutes,sort_order) VALUES (?,?,?,?,?)', id, title, type, minutes, index));
   add('INSERT INTO study_settings (id,updated_at) VALUES (1,?)', iso);
   add('INSERT INTO study_session_state (id,updated_at,day_started_at) VALUES (1,?,?)', iso, iso);
-  add('INSERT INTO study_daily_budgets (activity_id,local_date,total_minutes,completed_seconds,updated_at) VALUES (?,?,?,?,?)', 'demo-study-interview', calendarDay, 45, 25 * 60, iso);
+  add('INSERT INTO study_daily_budgets (activity_id,local_date,total_minutes,completed_seconds,updated_at) VALUES (?,?,?,?,?)', 'demo-study-buzzer', calendarDay, 45, 25 * 60, iso);
 
   // Recipes. Daily suggestions are stored for today and tomorrow, so no AI generation is ever needed.
   for (const [id, name] of categories) add('INSERT INTO recipe_categories (id,name,created_at) VALUES (?,?,?)', id, name, iso);

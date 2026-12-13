@@ -5,11 +5,14 @@ import test from 'node:test';
 import { DEMO_DISABLED_MESSAGE, demoBlocked, demoGate, isDemoWorker } from '../features/demo/gate.ts';
 import { hiddenInDemo } from '../features/demo/pages.ts';
 import { canResetDemo, ensureDemoDatabase, isDemoDatabase, resetDemoDatabase, type DemoDatabase } from '../features/demo/reset.ts';
-import { DEMO_MARKER, demoGroups, demoTables } from '../features/demo/seed.ts';
+import { DEMO_MARKER, demoGroups, demoSeedStatements, demoTables } from '../features/demo/seed.ts';
 import { demoEvaluation } from '../features/demo/evaluation.ts';
 import { PracticeService, type PracticeDatabase } from '../features/practice/service.ts';
 import { RecipeService } from '../features/recipes/services/recipe-service.ts';
-import { messages, translate } from '../shared/i18n/messages.ts';
+import { languages, messages, translate, translateFor } from '../shared/i18n/messages.ts';
+import { demoMessages } from '../shared/i18n/messages-demo.ts';
+import { exportMarkdown } from '../features/practice/export.ts';
+import { displayName } from '../features/practice/domain.ts';
 import { japanese } from '../shared/i18n/messages-ja.ts';
 
 const page = (path: string, init: RequestInit = {}) => new Request(`https://demo.test${path}`, { ...init, headers: { accept: 'text/html', ...(init.headers ?? {}) } });
@@ -81,7 +84,7 @@ test('demo seed fills every feature with fictional data that the real services c
   assert.equal(dashboard.day, '2026-12-14');
   assert.ok(dashboard.plans.some(plan => plan.day === dashboard.day));
   assert.equal(dashboard.interviews.length, 3);
-  assert.ok(dashboard.interviews.every(interview => interview.note.startsWith('※架空の企業です')));
+  assert.ok(dashboard.interviews.every(interview => interview.note.startsWith('※架空の大会です')));
   // Saved code lists are turned into Q-numbers on the first read, as on the real site.
   assert.ok(dashboard.plans.every(plan => !/\b[A-F]0\d\b/u.test(plan.source)));
 
@@ -130,4 +133,49 @@ test('every interface message has a Japanese translation with the same placehold
   assert.equal(translate('ja', messages['演示环境中无法使用此功能。']), japanese['演示环境中无法使用此功能。']);
   assert.equal(translate('ja', '{0} documents', 3), '3 件のドキュメント');
   assert.equal(translate('zh-CN', 'Eat'), 'Eat'); assert.equal(translate('en', '界面语言'), 'Interface language');
+});
+
+// Words that would show the demo is an interview / job-hunting tool, in Chinese, Japanese and English.
+const jobHuntWords = /面试|企业|公司|求职|就活|逆质问|志望|岗位|投递|质询|压力|选考|笔试|网测|面接|企業|就職|逆質問|選考|職種|エントリー|圧迫|自己PR|ガクチカ|内定|御社|貴社|Webテスト|\bES\b|\bSPI\b|interview|compan(y|ies)|job hunt|recruit|employer|résumé|aptitude|career/iu;
+
+test('demo wording never mentions interviews or job hunting, in any interface language', () => {
+  const leaks = Object.keys(messages).flatMap(key => languages.map(language => [language, key, translateFor(true, language, key)] as const))
+    .filter(([, , text]) => jobHuntWords.test(text)).map(([language, key, text]) => `${language} ${key} → ${text}`);
+  assert.deepEqual(leaks, []);
+  const placeholders = (text: string) => (text.match(/\{\d+\}/gu) ?? []).sort().join();
+  for (const [key, override] of Object.entries(demoMessages)) {
+    assert.ok(key in messages, `unknown key ${key}`);
+    for (const language of languages) assert.equal(placeholders(override[language]), placeholders(key), `${language} ${key}`);
+  }
+  // English source strings reach the demo wording through their Chinese key; the personal site keeps its own.
+  assert.equal(translateFor(true, 'ja', 'Interview practice'), '雑学クイズ');
+  assert.equal(translateFor(false, 'ja', '面试练习'), '面接練習');
+  assert.equal(translateFor(false, 'en', '企业'), 'Companies');
+  assert.equal(translate('ja', '面试练习'), '面接練習'); // Tests run without the demo build flag.
+});
+
+test('demo seed, sample review and export contain no interview or job-hunting content', async () => {
+  const seeded = demoSeedStatements(clock).flatMap(statement => statement.values).filter((value): value is string => typeof value === 'string');
+  assert.deepEqual(seeded.filter(value => jobHuntWords.test(value)), []);
+  assert.doesNotMatch(JSON.stringify(demoEvaluation({ prompt: 'タコの心臓はいくつありますか。', outline: '答え：3つ', script: '' })), jobHuntWords);
+
+  const db = new MigratedDatabase();
+  await resetDemoDatabase(db as unknown as DemoDatabase, clock);
+  const practice = new PracticeService(db as unknown as PracticeDatabase, () => clock);
+  const dashboard = await practice.dashboard();
+  // Each tournament on the schedule becomes a list of its own, as interviews do on the real site.
+  assert.equal(dashboard.companies.length, 3);
+  assert.ok(dashboard.companyItems.length > 0);
+  const snapshot = await practice.exportSnapshot();
+  for (const language of ['ja', 'zh-CN'] as const) assert.doesNotMatch(exportMarkdown(snapshot, language, true), jobHuntWords, language);
+});
+
+test('names the app gives company banks and categories follow the interface language', () => {
+  const ja = (message: string) => translateFor(false, 'ja', message), demoJa = (message: string) => translateFor(true, 'ja', message);
+  assert.equal(displayName('企业专用题库', ja), '企業専用の質問セット');
+  assert.equal(displayName('企业专用题库', demoJa), '大会専用の質問セット');
+  assert.equal(displayName('ほしぞらクイズカップ｜专属', demoJa), 'ほしぞらクイズカップ｜大会専用');
+  assert.equal(displayName('Acme｜专属', (message: string) => translateFor(false, 'en', message)), 'Acme｜Own');
+  assert.equal(displayName('Acme｜专属', (message: string) => translateFor(false, 'zh-CN', message)), 'Acme｜专属');
+  assert.equal(displayName('宇宙', demoJa), '宇宙');
 });
