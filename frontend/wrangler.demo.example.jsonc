@@ -9,6 +9,8 @@
   "compatibility_flags": [
     "nodejs_compat"
   ],
+  // Optional: your own address. Cloudflare creates the DNS record on deploy; the domain must be in the same account.
+  // "routes": [{ "pattern": "weave-demo.example.com", "custom_domain": true }],
   "workers_dev": true,
   "preview_urls": false,
   "assets": {

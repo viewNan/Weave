@@ -136,7 +136,7 @@ export default function FocusMode({ initialQueue, items, groups, day, custom = f
           }}>
         <div className="grid grid-cols-3 gap-2 sm:gap-3" role="group" aria-label={t('本次评级')}>
           {ratings.map(value => { const Icon = ratingIcons[value], active = flash ? flash === value : session.visits[item.id]?.rating === value;
-            return <Button key={value} variant="outline" aria-pressed={active} disabled={busy || !!flash || editing} className={`h-16 gap-2 text-base ${ratingColors[value]} ${active ? 'border-2 border-current bg-secondary' : 'bg-background'} ${flash === value ? 'disabled:opacity-100' : ''}`} onClick={() => void rate(value)}><Icon size={18}/>{t(ratingLabels[value])}</Button>; })}
+            return <Button key={value} variant="outline" aria-pressed={active} disabled={busy || !!flash || editing} className={`h-16 flex-col !gap-1 !px-2 text-sm sm:flex-row sm:!gap-2 sm:text-base ${ratingColors[value]} ${active ? 'border-2 border-current bg-secondary' : 'bg-background'} ${flash === value ? 'disabled:opacity-100' : ''}`} onClick={() => void rate(value)}><Icon size={18}/>{t(ratingLabels[value])}</Button>; })}
         </div>
         <div className="flex justify-between"><Button variant="ghost" className="h-11 text-xs text-muted-foreground" disabled={busy || !!flash || editing || !session.index} onClick={() => go(session.index - 1)}>{t('上一题')}</Button><Button variant="ghost" className="h-11 text-xs text-muted-foreground" disabled={busy || !!flash || editing} onClick={() => go(session.index + 1)}>{t(session.visits[item.id]?.rating ? '下一题' : '跳过')}</Button></div>
         </FocusCard>
@@ -198,9 +198,9 @@ function FocusCard({ children, company, onPanelChange, item, drillStop, expanded
     <h2 hidden={editing || (expanded && drill.preferences.blind && !drill.revealed)} className="whitespace-pre-wrap break-words py-4 text-center text-xl font-semibold leading-9 sm:text-2xl sm:leading-10">{item.prompt}</h2>
     {company && !editing && <p className="-mt-3 text-center text-xs text-muted-foreground">{variantOf(item) ? t('{0} 版', company) : t('通用回答')}</p>}
     <div className={`rounded-xl border border-border bg-muted/40 ${expanded ? 'p-3 space-y-2.5' : 'px-3 py-1.5'}`}>
-      <div className="flex items-center justify-between gap-2">
-        <Button variant="ghost" className={`h-8 px-1.5 text-xs ${expanded ? '-ml-1.5 font-medium text-foreground' : 'font-normal text-muted-foreground'}`} aria-expanded={expanded} disabled={disabled} onClick={() => { if (expanded) { drill.stop(); if (drill.preferences.auto) drill.setAuto(false); } onExpanded(!expanded); }}>{t('快反')} {expanded ? '▾' : '▸'}</Button>
-        <div className="flex shrink-0 items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <Button variant="ghost" className={`h-8 whitespace-nowrap px-1.5 text-xs ${expanded ? '-ml-1.5 font-medium text-foreground' : 'font-normal text-muted-foreground'}`} aria-expanded={expanded} disabled={disabled} onClick={() => { if (expanded) { drill.stop(); if (drill.preferences.auto) drill.setAuto(false); } onExpanded(!expanded); }}>{t('快反')} {expanded ? '▾' : '▸'}</Button>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           <label className={`flex h-8 cursor-pointer items-center text-xs text-muted-foreground ${expanded ? 'gap-1.5' : 'gap-2'}`}><span>{t('自动')}</span><Switch checked={drill.preferences.auto} aria-label={t('自动快反')} disabled={disabled} onClick={() => { const next = !drill.preferences.auto; if (next) onExpanded(true); drill.setAuto(next); }}/></label>
           <label className="flex h-8 cursor-pointer items-center gap-1.5 text-xs text-muted-foreground"><span>{t('AI点评')}</span><Switch checked={drill.preferences.aiReview} aria-label={t('AI点评')} disabled={disabled} onClick={() => drill.setAiReview(!drill.preferences.aiReview)}/></label>
           {expanded && <DropdownMenu label={t('快反设置')} disabled={disabled} className="shrink-0" triggerClassName="h-8 w-8 !p-0 bg-background font-normal" trigger={<Settings2 size={15}/>}>

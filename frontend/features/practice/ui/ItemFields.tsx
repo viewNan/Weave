@@ -8,8 +8,8 @@ import { Textarea } from '../../../components/ui/textarea';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
 import { displayCode, questionCode, type Dashboard, type PracticeItem } from '../domain';
 import { fieldLimits, validateField, type ItemChanges, type ItemField } from '../item-edit';
+import { suggestedTypes } from '../question-types';
 
-export const questionTypes = ['经历行动型', '判断选择型', '质询压力型', '观点假设型'];
 export type SaveItem = (item: PracticeItem, changes: ItemChanges) => Promise<unknown>;
 type Draft = { item: PracticeItem; field: ItemField; value: string; error?: string };
 const labels = { group_id: '大分类', prompt: '题目', code: '题目编号', outline: '关键词提示', script: '参考稿', reference_url: '参考链接', question_type: '题目分类' };
@@ -83,7 +83,7 @@ export function FieldError({ field, editor }: { field: ItemField; editor: FieldE
 
 export function TypeInput({ value, onChange, disabled = false }: { value: string; onChange: (value: string) => void; disabled?: boolean }) {
   const { t } = useLanguage(), id = useId();
-  return <><Input aria-label={t('题目分类')} list={id} maxLength={40} value={value} disabled={disabled} onChange={event => onChange(event.target.value)}/><datalist id={id}>{questionTypes.map(type => <option key={type} value={type}>{t(type)}</option>)}</datalist></>;
+  return <><Input aria-label={t('题目分类')} list={id} maxLength={40} value={value} disabled={disabled} onChange={event => onChange(event.target.value)}/><datalist id={id}>{suggestedTypes(t).map(type => <option key={type} value={type}>{t(type)}</option>)}</datalist></>;
 }
 
 export default function ItemFields({ item, editor }: { item: PracticeItem; editor: FieldEditor; busy: boolean; onDone?: () => void }) {
