@@ -28,3 +28,6 @@ weave_private/
 **/.env
 **/.env.*
 !**/.env.example
+
+# Brainstorming mockups (local scratch)
+.superpowers/

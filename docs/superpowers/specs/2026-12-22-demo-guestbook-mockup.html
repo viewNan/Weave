@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>演示站留言 · 交互示意</title>
+<style>body{margin:0;padding:32px;background:#f5f5f7;font-family:system-ui,sans-serif;color:#1d1d1f}h2{margin:0 0 6px}.subtitle{color:#6e6e73;font-size:14px;margin:0 0 18px;line-height:1.6}</style>
+</head><body>
+<!-- 头脑风暴时确定的交互示意（2026-12-22）。直接用浏览器打开即可试玩：右键任意位置留言。不是产品代码。 -->
+<h2>完整流程 v5：去掉顶端横条</h2>
+<p class="subtitle"><b>在下面的区域里任意位置右键</b>：信封弹出，信纸抽出来放在信封上方。写几个字后，<b>点信纸底部的小箭头</b>（信纸会自己滑进信封），或者<b>按住信纸任意空白处（边缘、箭头都行）往下拖进信封</b>，效果一样。还没写字时拖不动，信纸会轻轻摇一下提醒你先写。信纸会收进信封、封口合上、盖章，然后飞进信箱，原来的位置留下一个小信封（鼠标移上去能看到内容）。</p>
+
+<style>
+.fl{position:relative;height:600px;border-radius:12px;overflow:hidden;background:linear-gradient(#CFE4EE,#E4EFEF 45%,#F8F1EA);font-family:Georgia,"Songti SC",serif;color:#1F2B27;cursor:none;user-select:none}
+.fl *{box-sizing:border-box}
+.fl-hint{position:absolute;left:50%;top:14px;transform:translateX(-50%);font-size:12px;color:#55635E;background:#FFFDF9cc;border:1px solid #EAD9CC;border-radius:999px;padding:5px 14px}
+.fl-cur{position:absolute;width:28px;height:28px;margin:-3px 0 0 -3px;pointer-events:none;z-index:50;display:none}
+.fl:hover .fl-cur{display:block}
+.fl.typing .fl-cur{display:none}
+.fl textarea,.fl input{cursor:text}
+
+/* 低多边形信封 */
+.ev{position:absolute;left:0;top:0;width:170px;height:112px;filter:drop-shadow(0 10px 14px #b4785033)}
+.ev>*{position:absolute}
+.ev .back{inset:0;border-radius:7px;background:#E9CDB9}
+.ev .front{inset:0;border-radius:7px;overflow:hidden;z-index:2;clip-path:polygon(0 0,50% 56%,100% 0,100% 100%,0 100%)}
+.ev .front::before{content:"";position:absolute;inset:0;background:conic-gradient(from 0deg at 50% 56%,#F8DCC8 0 90deg,#FCEADF 90deg 270deg,#F3D3BE 270deg)}
+.ev .front::after{content:"";position:absolute;inset:0;background:linear-gradient(to top right,#FFE3D1 0 33%,transparent 33.3%) left bottom/40% 60% no-repeat,linear-gradient(to top left,#F6D2BB 0 33%,transparent 33.3%) right bottom/40% 60% no-repeat}
+.ev .flap{left:0;right:0;top:0;height:58%;transform-origin:top;z-index:3;clip-path:polygon(0 0,100% 0,50% 100%);background:conic-gradient(from 90deg at 50% 0,#FFB78C 0 25%,#FF9F6B 25% 50%,#FFB78C 50%);transition:transform .4s,z-index 0s .2s}
+.ev .flap::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#FFC7A3 0 50%,#FF9558 50%);opacity:.55}
+.ev .seal{z-index:4;left:50%;top:58%;transform:translate(-50%,-50%);transition:transform .3s,opacity .3s}
+.ev.open .flap{transform:rotateX(180deg);z-index:0}
+.ev.open .seal{opacity:0;transform:translate(-50%,-50%) scale(.4)}
+.ev.stamp .seal{animation:stamp .4s}
+@keyframes stamp{0%{transform:translate(-50%,-50%) scale(2);opacity:0}70%{transform:translate(-50%,-50%) scale(.85);opacity:1}}
+
+/* 信纸 */
+.lt{position:absolute;z-index:1;left:12px;top:10px;width:146px;height:96px;background:#FFFDF9;border-radius:4px;box-shadow:0 1px 3px #0001;overflow:hidden;
+  transition:top .45s cubic-bezier(.3,1.2,.5,1),left .45s cubic-bezier(.3,1.2,.5,1),width .45s cubic-bezier(.3,1.2,.5,1),height .45s cubic-bezier(.3,1.2,.5,1),box-shadow .45s,transform .3s}
+.lt.out{top:-100px}
+.lt.write{transform-origin:50% 0;z-index:6;top:-262px;left:-50px;width:270px;height:240px;box-shadow:0 18px 40px #b478503a,0 0 0 1px #EAD9CC;transform:rotate(-1deg)}
+.lt.dragging{transition:none}
+.lt.write{cursor:grab;touch-action:none}
+.lt.dragging{cursor:grabbing}
+.lt.shake{animation:shake .4s}
+@keyframes shake{25%{margin-left:-6px}75%{margin-left:6px}}
+.lt textarea,.lt input{touch-action:auto}
+.lt .grip{height:18px;display:flex;justify-content:center;align-items:center;cursor:grab;background:repeating-linear-gradient(90deg,#FF9558 0 10px,#FFFDF9 10px 16px,#62B2CE 16px 26px,#FFFDF9 26px 32px);background-size:100% 4px;background-repeat:no-repeat}
+.lt .grip span{width:34px;height:4px;border-radius:4px;background:#D9C3B3;margin-top:6px}
+.lt .body{padding:14px 16px 12px;opacity:0;transition:opacity .25s}
+.lt.write .body{opacity:1;transition-delay:.3s}
+.lt textarea{width:100%;height:118px;resize:none;border:0;outline:none;background:repeating-linear-gradient(transparent 0 25px,#EAD9CC 25px 26px);line-height:26px;font:inherit;font-size:14px;color:#1F2B27;padding:0}
+.lt input{width:100%;border:0;border-bottom:1px dashed #D9C3B3;background:transparent;outline:none;font:inherit;font-size:12px;padding:4px 0;margin-top:4px;text-align:right}
+.lt .row{display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:11px;color:#8b7a6e}
+.lt .send{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);width:34px;height:34px;border-radius:50%;border:1px solid #F2C4A6;background:#FFF1E6;color:#D2652E;display:grid;place-items:center;cursor:grab;animation:nudge 1.6s ease-in-out infinite}
+.lt .send.empty{opacity:.35;animation:none}
+.lt .send:not(:disabled):hover{background:#FF9558;color:#fff}
+@keyframes nudge{50%{transform:translateX(-50%) translateY(4px)}}
+.lt .row{margin-top:4px}
+.lt textarea{height:112px}
+.lt.auto{transition:transform .5s cubic-bezier(.5,0,.6,1)!important}
+.lt .close{position:absolute;right:6px;top:4px;border:0;background:none;color:#8b7a6e;font-size:14px;cursor:pointer}
+
+.cp{position:absolute;width:170px;height:112px;transform:scale(0);transition:transform .35s cubic-bezier(.3,1.5,.5,1)}
+.cp.shown{transform:scale(1)}
+.cp.over .ev{filter:drop-shadow(0 0 0 #FF9558) drop-shadow(0 10px 14px #b4785055)}
+.cp.over .ev .back{outline:3px solid #FF955888;outline-offset:3px}
+.cp.fly{transition:transform .75s cubic-bezier(.55,-0.2,.35,1),opacity .75s .1s;opacity:0}
+
+.pin{position:absolute;width:170px;height:112px;transform-origin:0 0;transform:scale(0) rotate(-6deg);transition:transform .35s cubic-bezier(.3,1.6,.5,1);cursor:none}
+.pin.shown{transform:scale(.2) rotate(-6deg)}
+.pin:hover{transform:scale(.24) rotate(-2deg)}
+.tip{position:absolute;z-index:40;max-width:220px;background:#FFFDF9;border:1px solid #EAD9CC;border-radius:8px;padding:8px 10px;font-size:12px;box-shadow:0 8px 20px #b4785026;pointer-events:none;opacity:0;transition:opacity .15s}
+.tip b{display:block;font-size:11px;color:#D2652E;margin-bottom:2px;font-weight:normal}
+
+.box{position:absolute;right:22px;bottom:18px;z-index:30}
+.box .flag{transform-origin:37px 18px;transform:rotate(90deg);transition:transform .4s}
+.box.got{animation:bump .45s}
+.box.got .flag,.box.has .flag{transform:rotate(0)}
+@keyframes bump{40%{transform:scale(1.15) rotate(-5deg)}}
+.box-count{position:absolute;right:-4px;top:-2px;background:#D2652E;color:#fff;font-size:10px;border-radius:999px;min-width:16px;height:16px;display:none;place-items:center;font-family:system-ui;padding:0 4px}
+.box.has .box-count{display:grid}
+</style>
+
+<div class="fl" id="fl" oncontextmenu="flOpen(event)">
+  <div class="fl-hint">右键任意位置即可留言 · 手机上长按</div>
+  <svg class="fl-cur" id="flcur" viewBox="0 0 28 28"><path d="M4 3l17 8-7 2.4L11 21z" fill="#1F2B27" stroke="#FFFDF9" stroke-width="1.6" stroke-linejoin="round"/><circle cx="21" cy="21" r="3.4" fill="#FF9558"/></svg>
+  <div class="box" id="box"><svg width="62" height="62" viewBox="0 0 50 50"><rect x="22" y="26" width="4" height="22" fill="#8A6A55"/><path d="M8 20a10 10 0 0 1 20 0v10H8z" fill="#FF9558"/><path d="M18 10h16a10 10 0 0 1 10 10v10H28V20a10 10 0 0 0-10-10z" fill="#D2652E"/><g class="flag"><rect x="36" y="6" width="2" height="12" fill="#55635E"/><rect x="38" y="6" width="7" height="5" fill="#EBA23C"/></g></svg><span class="box-count" id="boxc">0</span></div>
+  <div class="tip" id="tip"></div>
+</div>
+
+<template id="evtpl"><div class="ev"><div class="back"></div><div class="front"></div><div class="flap"></div><svg class="seal" width="22" height="22" viewBox="0 0 22 22"><path d="M11 1l9 5v10l-9 5-9-5V6z" fill="#FFFDF9"/><path d="M11 1l9 5-9 5z" fill="#F0E4DA"/><path d="M2 6l9 5v10l-9-5z" fill="#F7EEE7"/><circle cx="11" cy="11" r="3.4" fill="#D2652E"/></svg></div></template>
+
+<script>
+(()=>{
+const fl=document.getElementById('fl'),cur=document.getElementById('flcur'),box=document.getElementById('box'),tip=document.getElementById('tip');
+let busy=false,count=0;
+fl.addEventListener('mousemove',e=>{const r=fl.getBoundingClientRect();cur.style.left=(e.clientX-r.left)+'px';cur.style.top=(e.clientY-r.top)+'px';fl.classList.toggle('typing',!!e.target.closest('textarea,input'))});
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const mkEv=()=>document.getElementById('evtpl').content.firstElementChild.cloneNode(true);
+
+window.flOpen=async e=>{
+  e.preventDefault();if(busy)return;busy=true;
+  const r=fl.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
+  const cx=Math.min(Math.max(px,150),r.width-150),cy=Math.min(Math.max(py,350),r.height-70);
+  const cp=document.createElement('div');cp.className='cp';cp.style.left=(cx-85)+'px';cp.style.top=(cy-56)+'px';
+  const ev=mkEv();cp.appendChild(ev);
+  const lt=document.createElement('div');lt.className='lt';
+  lt.innerHTML='<button class="close" title="收起">✕</button><div class="body"><textarea maxlength="300" placeholder="写点什么吧…"></textarea><input maxlength="20" placeholder="署名（可不填）"><div class="row"><span class="n">0 / 300</span></div><button class="send" aria-label="放进信封寄出" title="放进信封寄出"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M11 4v12M5 11l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>';
+  ev.insertBefore(lt,ev.querySelector('.front'));
+  fl.appendChild(cp);
+  await wait(20);cp.classList.add('shown');
+  await wait(320);ev.classList.add('open');
+  await wait(380);lt.classList.add('out');
+  await wait(380);lt.classList.add('write');
+  const ta=lt.querySelector('textarea'),nm=lt.querySelector('input'),send=lt.querySelector('.send'),n=lt.querySelector('.n');
+  setTimeout(()=>ta.focus(),450);
+  ta.addEventListener('input',()=>{n.textContent=ta.value.length+' / 300';send.classList.toggle('empty',!ta.value.trim())});send.classList.add('empty');
+  let sent=false;
+  const finish=async()=>{
+    if(sent||!ta.value.trim())return;sent=true;ta.blur();
+    lt.classList.remove('dragging');cp.classList.add('over');
+    lt.classList.add('auto');lt.style.transform='translate(0,272px) scale(.54)';   // 信纸落进信封口
+    await wait(520);cp.classList.remove('over');
+    lt.style.transition='none';lt.style.zIndex='1';lt.classList.remove('write','out','auto');lt.style.transform='';void lt.offsetWidth;lt.style.transition='';
+    await wait(420);ev.classList.remove('open');  // 合上封口
+    await wait(380);ev.classList.add('stamp');    // 盖章
+    await wait(450);
+    const b=box.getBoundingClientRect(),c=cp.getBoundingClientRect();
+    cp.style.transform=`translate(${b.left+b.width/2-(c.left+c.width/2)}px,${b.top+b.height/3-(c.top+c.height/2)}px) scale(.12) rotate(-24deg)`;
+    cp.classList.add('fly');
+    await wait(760);cp.remove();
+    count++;document.getElementById('boxc').textContent=count;box.classList.add('got','has');setTimeout(()=>box.classList.remove('got'),500);
+    const pin=document.createElement('div');pin.className='pin';pin.style.left=(px-17)+'px';pin.style.top=(py-11)+'px';pin.appendChild(mkEv());
+    const text=ta.value.trim(),who=nm.value.trim()||'匿名访客';
+    pin.addEventListener('mouseenter',()=>{tip.innerHTML='<b></b><span></span>';tip.querySelector('b').textContent=who;tip.querySelector('span').textContent=text;tip.style.left=Math.min(px+20,fl.clientWidth-230)+'px';tip.style.top=(py+16)+'px';tip.style.opacity=1});
+    pin.addEventListener('mouseleave',()=>tip.style.opacity=0);
+    fl.appendChild(pin);await wait(20);pin.classList.add('shown');
+    busy=false;
+  };
+  lt.querySelector('.close').onclick=async()=>{if(sent)return;sent=true;lt.classList.remove('write');await wait(400);lt.style.zIndex='1';lt.classList.remove('out');await wait(400);ev.classList.remove('open');await wait(300);cp.classList.remove('shown');await wait(350);cp.remove();busy=false};
+  // 拖进信封
+  lt.addEventListener('pointerdown',d=>{
+    if(sent||!lt.classList.contains('write')||d.button!==0||d.target.closest('textarea,input,.close'))return;
+    if(!ta.value.trim()){d.preventDefault();lt.classList.remove('shake');void lt.offsetWidth;lt.classList.add('shake');ta.focus();return}
+    d.preventDefault();lt.setPointerCapture(d.pointerId);lt.classList.add('dragging');const sx=d.clientX,sy=d.clientY;const onSend=!!d.target.closest('.send');
+    let moved=false;
+    const move=m=>{if(Math.hypot(m.clientX-sx,m.clientY-sy)>4)moved=true;if(!moved)return;const dy=Math.max(0,m.clientY-sy);lt.style.transform=`translate(${m.clientX-sx}px,${dy}px) scale(${1-Math.min(dy,200)/400})`;cp.classList.toggle('over',dy>120)};
+    const end=c=>{lt.removeEventListener('pointermove',move);lt.removeEventListener('pointerup',end);lt.removeEventListener('pointercancel',end);
+      const go=c.type==='pointerup'&&cp.classList.contains('over');cp.classList.remove('over');lt.classList.remove('dragging');
+      if(go)finish();else if(moved)lt.style.transform='';else if(onSend&&c.type==='pointerup')finish()};
+    lt.addEventListener('pointermove',move);lt.addEventListener('pointerup',end);lt.addEventListener('pointercancel',end);
+  });
+  send.onclick=e=>{if(e.detail===0)finish()};   // 键盘回车
+};
+})();
+</script>
+
+</body></html>
