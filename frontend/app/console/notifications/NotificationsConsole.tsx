@@ -26,6 +26,8 @@ export default function NotificationsConsole() {
   const [url, setUrl] = useState('/console');
   const [sending, setSending] = useState(false);
   const [sendMessage, setSendMessage] = useState('');
+  const [testingEmail, setTestingEmail] = useState(false);
+  const [emailMessage, setEmailMessage] = useState('');
 
   useEffect(() => {
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
@@ -35,6 +37,17 @@ export default function NotificationsConsole() {
       setStatus(Notification.permission === 'denied' ? 'Denied' : current ? 'Enabled' : 'Not enabled');
     }).catch(() => setStatus('Unsupported'));
   }, []);
+
+  const testEmail = async () => {
+    setTestingEmail(true);
+    setEmailMessage('');
+    try {
+      const response = await fetch('/api/internal/alerts/test', { method: 'POST' });
+      const result = await response.json() as { sent?: boolean; error?: string; errorKey?: string; detail?: string };
+      setEmailMessage(response.ok && result.sent ? t("测试邮件已发送。") : result.errorKey ? t(result.errorKey, result.detail) : t(result.error || "测试邮件发送失败。"));
+    } catch { setEmailMessage(t("测试邮件发送失败。")); }
+    finally { setTestingEmail(false); }
+  };
 
   const enable = async () => {
     try {
@@ -80,6 +93,13 @@ export default function NotificationsConsole() {
   return <div className="mx-auto w-full max-w-4xl space-y-6 p-6 md:p-10">
     <div><h1 className="text-3xl font-semibold tracking-tight">{t("设置")}</h1><p className="mt-2 text-muted-foreground">{t("管理每日功能、AI API 使用和设备通知。")}</p></div>
     <ActivityNotificationSettings />
+    <Card>
+      <CardHeader><CardTitle>{t("失败邮件提醒")}</CardTitle><CardDescription>{t("定时任务或推送失败时发送邮件，每个任务每天最多提醒一次。")}</CardDescription></CardHeader>
+      <CardContent className="space-y-3">
+        <Button variant="outline" onClick={testEmail} disabled={testingEmail}><Send size={16}/>{testingEmail ? t("发送中…") : t("发送测试邮件")}</Button>
+        {emailMessage && <p className="text-sm break-words" role="status">{emailMessage}</p>}
+      </CardContent>
+    </Card>
     <Card>
       <CardHeader><CardTitle>{t("自定义推送")}</CardTitle><CardDescription>{t("输入时下方会实时预览；发送后会推送给所有已订阅的设备。")}</CardDescription></CardHeader>
       <CardContent>

@@ -1,3 +1,4 @@
+import { alertFailure } from './features/alerts/alert-service.ts';
 import { guardRequest } from './features/access/server/access-guard.ts';
 import { demoGate, demoRateLimit, isDemoWorker } from './features/demo/gate.ts';
 import { ensureDemoDatabase, resetDemoDatabase } from './features/demo/reset.ts';
@@ -51,7 +52,10 @@ export default {
   scheduled(controller, env, ctx) {
     if (isDemoWorker(env)) {
       // The demo's only scheduled job: restore the fictional data every day.
-      ctx.waitUntil(resetDemoDatabase(env.PUSH_SUBSCRIPTIONS_DB).catch(error => console.error('Demo reset failed.', error)));
+      ctx.waitUntil(resetDemoDatabase(env.PUSH_SUBSCRIPTIONS_DB).catch(async error => {
+        console.error('Demo reset failed.', error);
+        await alertFailure(env, { job: 'demo_reset', error });
+      }));
       return;
     }
     ctx.waitUntil((async () => {
@@ -60,11 +64,17 @@ export default {
         if (!preferences.daily_recipe) return;
         const service = createRecipeServiceFromEnv(env);
         await service.getOrCreateDaily();
-        await service.pushToday();
+        const result = await service.pushToday();
+        if (result?.pushStatus === 'failed') await alertFailure(env, { job: 'daily_recipe_push', error: new Error('推送状态为 failed') });
       } else {
         if (!preferences.morning_brief) return;
-        await createMorningBriefServiceFromEnv(env).generateAndPushToday();
+        const result = await createMorningBriefServiceFromEnv(env).generateAndPushToday();
+        if (result.pushStatus === 'failed') await alertFailure(env, { job: 'morning_brief_push', error: new Error('推送状态为 failed'),
+          detail: `accepted=${result.pushAccepted}, rejected=${result.pushRejected}, invalidated=${result.pushInvalidated}` });
       }
-    })().catch(error => console.error('Scheduled daily feature failed.', error)));
+    })().catch(async error => {
+      console.error('Scheduled daily feature failed.', error);
+      await alertFailure(env, { job: controller.cron === '0 9 * * *' ? 'daily_recipe' : 'morning_brief', error });
+    }));
   },
 };

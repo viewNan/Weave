@@ -9,6 +9,13 @@ export const dateLocale = (language: Language) => ({ en: 'en-GB', 'zh-CN': 'zh-C
 export const isLanguage = (value: unknown): value is Language => languages.includes(value as Language);
 
 export const messages: Readonly<Record<string, string>> = {
+  "失败邮件提醒": "Failure email alerts",
+  "定时任务或推送失败时发送邮件，每个任务每天最多提醒一次。": "Email alerts for scheduled job or push failures, at most once per job per day.",
+  "发送测试邮件": "Send test email",
+  "测试邮件已发送。": "Test email sent.",
+  "测试邮件发送失败。": "Could not send the test email.",
+  "Gmail 提醒未配置：缺少 {0}": "Gmail alerts are not configured: missing {0}",
+  "测试邮件发送失败（{0}）": "Test email failed ({0})",
   "操作太频繁，请等一分钟再试。": "Too many requests. Please wait a minute and try again.",
   "先点「{0}」，星球会转向这座岛。": "First, click “{0}”. The planet turns to that island.",
   "点「{0}」，镜头会飞进岛里。": "Click “{0}” and fly down to the island.",

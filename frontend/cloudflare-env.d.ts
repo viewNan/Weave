@@ -8,6 +8,10 @@ declare global {
     VAPID_SUBJECT?: string;
     INTERNAL_API_TOKEN?: string;
     OPENAI_API_KEY?: string;
+    GMAIL_CLIENT_ID?: string;
+    GMAIL_CLIENT_SECRET?: string;
+    GMAIL_REFRESH_TOKEN?: string;
+    ALERT_EMAIL_TO?: string;
   }
 }
 
