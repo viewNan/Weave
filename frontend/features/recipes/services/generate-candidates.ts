@@ -30,7 +30,7 @@ export async function generateCandidates(key: string | undefined, context: Memor
   const response = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST', signal: AbortSignal.timeout(90000),
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-    body: JSON.stringify({ model: 'gpt-5', reasoning: { effort: 'low' }, max_output_tokens: 6000, store: false,
+    body: JSON.stringify({ model: 'gpt-5.6', reasoning: { effort: 'low' }, max_output_tokens: 6000, store: false,
       instructions: RECIPE_INSTRUCTIONS,
       input: JSON.stringify(context), text: { format: { type: 'json_schema', name: 'daily_recipes', strict: true, schema } },
     }),
