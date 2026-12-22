@@ -78,8 +78,13 @@ curl -X PUT http://localhost:8000/documents/<document-id>/content \
 
 Content edits create a new document version and never overwrite an earlier version.
 
-The extraction layer supports Markdown/TXT, CSV/TSV, PDF, DOCX, XLSX/XLSM, and PPTX.
+The extraction layer (`app/ingestion/file_text.py`) supports Markdown/TXT, CSV/TSV, PDF (text layer
+only, no OCR), DOCX (paragraphs and tables), XLSX/XLSM (every sheet), and PPTX. A file with no
+extractable text, such as a scanned PDF, is rejected. The ingestion script below uses it.
 It is intentionally separate from storage; unsupported formats remain safely stored as originals.
+
+Embedding requests use the OpenAI SDK's retries (two retries on connection errors, 408, 409, 429
+and 5xx); a request that still fails is logged with its status and request ID, then raised.
 
 Download the current original file:
 
@@ -98,4 +103,12 @@ curl -OJ http://localhost:8000/documents/<document-id>/versions/1/file
 
 ```bash
 python scripts/test_ingest_search.py "../Personal Knowledge & Agent Platform.md" "Phase 1 Knowledge Foundation"
+```
+
+The script accepts any supported format, for example a `.pdf`, `.docx` or `.xlsx` file.
+
+Unit tests for extraction and embedding retries need no database or API key:
+
+```bash
+python -m unittest discover tests
 ```

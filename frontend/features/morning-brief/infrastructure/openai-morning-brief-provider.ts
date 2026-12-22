@@ -4,6 +4,7 @@ import { EDITORIAL_RULES, FRESHNESS_REQUIREMENTS, RUNTIME_PROMPT, recentCoverage
 import type { BriefPrompts } from './d1-brief-prompts.ts';
 import { freshDaysBefore } from '../services/keep-fresh-items.ts';
 import { validateGeneratedBrief } from '../services/validate-generated-brief.ts';
+import { fetchWithRetry } from '../../../shared/fetch-retry.ts';
 
 async function openAIError(res: Response) {
   const body = await res.json().catch(() => null) as { error?: { type?: string; code?: string } } | null;
@@ -64,7 +65,7 @@ export class OpenAIMorningBriefProvider implements MorningBriefProvider { privat
  const log=(stage:string, detail:Record<string,unknown>={})=>console.info('Morning brief OpenAI.',{runId,stage,elapsedMs:Date.now()-startedAt,...detail});
  try {
   log('request_started',{model:'gpt-5.6',reasoningEffort:'low',categoryCount:categories.length,recentItemCount:recentItems.length});
-  const res=await fetch('https://api.openai.com/v1/responses',{method:'POST',signal:controller.signal,headers:{'content-type':'application/json',authorization:`Bearer ${this.key}`},body:JSON.stringify({model:'gpt-5.6',reasoning:{effort:'low'},max_output_tokens:12000,tools:[{type:'web_search'}],tool_choice:'required',instructions:this.prompts.editorialRules,input:prompt+regenerationContext,store:false,stream:true,text:{format:{type:'json_schema',name:'morning_brief',strict:true,schema}}})});
+  const res=await fetchWithRetry('Morning brief OpenAI','https://api.openai.com/v1/responses',{method:'POST',signal:controller.signal,headers:{'content-type':'application/json',authorization:`Bearer ${this.key}`},body:JSON.stringify({model:'gpt-5.6',reasoning:{effort:'low'},max_output_tokens:12000,tools:[{type:'web_search'}],tool_choice:'required',instructions:this.prompts.editorialRules,input:prompt+regenerationContext,store:false,stream:true,text:{format:{type:'json_schema',name:'morning_brief',strict:true,schema}}})});
   const requestId=res.headers.get('x-request-id');log('response_headers',{status:res.status,requestId});
   if(!res.ok) throw await openAIError(res);
   const streamed=await readStreamingText(res,type=>{if(type==='response.created'||type==='response.in_progress'||type==='response.completed'||type==='response.failed'||type==='response.incomplete')log('stream_event',{type,requestId});});

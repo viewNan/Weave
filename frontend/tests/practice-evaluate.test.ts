@@ -72,6 +72,22 @@ test('empty transcript is actionable and upstream HTTP, JSON and network failure
   for (const fetcher of [async () => new Response('', { status: 500 }), async () => new Response('bad json'), async () => { throw new Error('sensitive upstream body'); }]) await assert.rejects(evaluateDrillAudio('key', input, fetcher), status(502));
   let calls = 0;
   await assert.rejects(evaluateDrillAudio('key', input, async () => ++calls === 1 ? Response.json({ text: '発言' }) : new Response('', { status: 500 })), status(502));
+  assert.equal(calls, 4, 'the review request is tried three times');
+});
+test('a 503 transcription is retried with the same audio, and network errors are not', async () => {
+  const warn = console.warn, error = console.error; console.warn = () => {}; console.error = () => {};
+  try {
+    const files: string[] = []; let calls = 0;
+    const result = await evaluateDrillAudio('key', input, async (_url, init) => {
+      calls++;
+      if (init!.body instanceof FormData) { files.push(await (init!.body.get('file') as File).text()); if (calls === 1) return new Response('', { status: 503, headers: { 'retry-after': '0' } }); return Response.json({ text: '発言' }); }
+      return Response.json(responseBody());
+    });
+    assert.equal(calls, 3); assert.deepEqual(files, ['test', 'test']); assert.equal(result.score, review.score);
+    calls = 0;
+    await assert.rejects(evaluateDrillAudio('key', input, async () => { calls++; throw new TypeError('offline'); }), status(502));
+    assert.equal(calls, 1);
+  } finally { console.warn = warn; console.error = error; }
 });
 
 test('internal evaluation route checks origin and size and uses only the authoritative question', async () => {

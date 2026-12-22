@@ -1,5 +1,6 @@
 import { RECIPE_INSTRUCTIONS } from '../config/recipe-preferences.ts';
 import { RecipeError, text, type Candidate, type MemoryContext } from '../domain.ts';
+import { fetchWithRetry } from '../../../shared/fetch-retry.ts';
 
 export function parseCandidates(body: any): Candidate[] {
   if (body?.status !== 'completed' || !Array.isArray(body.output)) throw new RecipeError('推荐未完整生成，请稍后重试。', 502);
@@ -27,7 +28,7 @@ export async function generateCandidates(key: string | undefined, context: Memor
         difficulty: { type: 'string' }, reason: { type: 'string' }, markdown: { type: 'string' },
       } } },
   } };
-  const response = await fetch('https://api.openai.com/v1/responses', {
+  const response = await fetchWithRetry('Recipe generation', 'https://api.openai.com/v1/responses', {
     method: 'POST', signal: AbortSignal.timeout(90000),
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
     body: JSON.stringify({ model: 'gpt-5.6', reasoning: { effort: 'low' }, max_output_tokens: 6000, store: false,

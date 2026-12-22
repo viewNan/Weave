@@ -125,6 +125,7 @@ export class RecipeService {
       return (await this.daily(date))!;
     } catch (error) {
       await this.db.prepare("UPDATE recipe_generation_runs SET status='failed',finished_at=?,error_code='generation_failed' WHERE recommendation_date=? AND owner_id=?").bind(new Date().toISOString(), date, owner).run();
+      console.error('Recipe generation failed.', { date, name: error instanceof Error ? error.name : 'UnknownError', ...(error instanceof RecipeError ? { message: error.message, status: error.status } : {}) });
       if (error instanceof RecipeError) throw error;
       throw new RecipeError('推荐生成未成功，未保存结果。请稍候手动重试。', 502);
     }

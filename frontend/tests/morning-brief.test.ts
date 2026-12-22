@@ -267,6 +267,27 @@ test('OpenAI provider exposes safe API failure metadata', async () => {
   } finally { globalThis.fetch = fetch; }
 });
 
+test('OpenAI provider retries a 429 that was not processed, but only before streaming starts', async () => {
+  const fetch = globalThis.fetch, info = console.info, warn = console.warn; let calls = 0; const warnings: unknown[][] = [];
+  console.info = () => {}; console.warn = (...args: unknown[]) => { warnings.push(args); };
+  const payload = JSON.stringify({ title:'今日晨报', speechText:'这是符合要求的中文晨报内容。'.repeat(8), items:[item] });
+  globalThis.fetch = async () => {
+    if (++calls === 1) return new Response('', { status:429, headers:{ 'retry-after':'0', 'x-request-id':'req_busy' } });
+    const encoder = new TextEncoder();
+    return new Response(new ReadableStream<Uint8Array>({ start(controller) {
+      controller.enqueue(encoder.encode(`data: ${JSON.stringify({type:'response.web_search_call.completed'})}\n\n`));
+      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type:'response.output_text.delta', delta:payload })}\n\n`));
+      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type:'response.completed' })}\n\n`));
+      controller.close();
+    } }), { status:200 });
+  };
+  try {
+    const result = await new OpenAIMorningBriefProvider('test-key').generate({ date:'2026-09-25', categories:['ai_tech'], recentItems:[] });
+    assert.equal(result.title, item.headline); assert.equal(calls, 2);
+    assert.deepEqual(warnings, [['Morning brief OpenAI request failed; retrying.', { status:429, requestId:'req_busy', attempt:1, delayMs:0 }]]);
+  } finally { globalThis.fetch = fetch; console.info = info; console.warn = warn; }
+});
+
 test('OpenAI provider consumes streamed output with low-cost reasoning', async () => {
   const fetch = globalThis.fetch;const info=console.info;let request:any;const logs:Record<string,unknown>[]=[];
   console.info=(_message,detail)=>{logs.push(detail);};

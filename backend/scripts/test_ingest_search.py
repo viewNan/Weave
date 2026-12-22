@@ -14,7 +14,7 @@ from app.services.search_service import search_knowledge  # noqa: E402
 
 def main() -> None:
     if len(sys.argv) < 3:
-        print("Usage: python scripts/test_ingest_search.py <markdown-or-text-path> <query>")
+        print("Usage: python scripts/test_ingest_search.py <file-path: md, txt, csv, pdf, docx, xlsx, pptx> <query>")
         raise SystemExit(2)
 
     path = Path(sys.argv[1]).resolve()

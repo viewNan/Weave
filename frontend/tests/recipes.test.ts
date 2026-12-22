@@ -86,13 +86,21 @@ test('concurrent generation calls pay once, persist context, and reuse saved rec
 });
 test('failed generation stores no fake menu and does not retry without explicit cooldown-controlled request', async () => {
   const { sql, db, migrate }=database();migrate();const service=new RecipeService(db,'test-key');const original=globalThis.fetch;let calls=0;
-  globalThis.fetch=async()=>{calls++;return Response.json({error:'failure'},{status:503});};
+  globalThis.fetch=async()=>{calls++;return Response.json({error:'failure'},{status:400});};const error=console.error;console.error=()=>{};
   try {
     await assert.rejects(service.getOrCreateDaily());assert.equal(await service.daily(),null);
     await assert.rejects(service.getOrCreateDaily());await assert.rejects(service.getOrCreateDaily(true));assert.equal(calls,1);
     sql.exec("UPDATE recipe_generation_runs SET started_at='2000-01-01T00:00:00Z'");
     globalThis.fetch=async()=>{calls++;return Response.json(output());};await service.getOrCreateDaily(true);assert.equal(calls,2);
-  } finally {globalThis.fetch=original;sql.close();}
+  } finally {globalThis.fetch=original;console.error=error;sql.close();}
+});
+test('a 503 from OpenAI is retried automatically within the same generation run', async () => {
+  const { sql, db, migrate }=database();migrate();const service=new RecipeService(db,'test-key');const original=globalThis.fetch,warn=console.warn;let calls=0;console.warn=()=>{};
+  globalThis.fetch=async()=>++calls===1?Response.json({error:'busy'},{status:503}):Response.json(output());
+  try {
+    assert.equal((await service.getOrCreateDaily()).candidates.length,3);assert.equal(calls,2);
+    assert.deepEqual({...sql.prepare('SELECT attempts,status FROM recipe_generation_runs').get()},{attempts:1,status:'completed'});
+  } finally {globalThis.fetch=original;console.warn=warn;sql.close();}
 });
 test('push is claimed once, no subscribers is failure rather than sent', async () => {
   const { sql, db, migrate }=database();migrate();const date=todayJst();let calls=0;

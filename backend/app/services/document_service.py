@@ -7,7 +7,7 @@ from app.core.config import get_settings
 from app.db.session import get_connection
 from app.ingestion.chunker import chunk_text
 from app.ingestion.embedding import embed_texts
-from app.ingestion.parser import parse_text_file
+from app.ingestion.file_text import extract_text
 from app.models.document import Document, DocumentCreate, DocumentContentUpdate, DocumentUpdate
 from app.repositories.document_repository import DocumentRepository
 
@@ -190,7 +190,7 @@ def ingest_document_chunks(document: Document) -> None:
 
 def ingest_document(path: str | Path, *, title: str | None = None, project_id: UUID | None = None) -> Document:
     file_path = Path(path)
-    content = parse_text_file(file_path)
+    content = extract_text(file_path)
     document = create_document(
         DocumentCreate(
             title=title or file_path.stem,
