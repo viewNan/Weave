@@ -1,8 +1,12 @@
 from pathlib import Path
 import hashlib
+import logging
 import shutil
 from uuid import UUID
 
+from fastapi import BackgroundTasks
+
+from app.ingestion.indexing import index_version_core, load_version_text, upload_dedupe
 from app.core.config import get_settings
 from app.db.session import get_connection
 from app.ingestion.chunker import chunk_text
@@ -10,6 +14,9 @@ from app.ingestion.embedding import embed_texts
 from app.ingestion.file_text import extract_text
 from app.models.document import Document, DocumentCreate, DocumentContentUpdate, DocumentUpdate
 from app.repositories.document_repository import DocumentRepository
+
+
+logger = logging.getLogger(__name__)
 
 
 def create_document(payload: DocumentCreate) -> Document:
@@ -51,7 +58,8 @@ def get_document(document_id: UUID) -> Document | None:
         return Document.model_validate(document) if document else None
 
 
-def store_uploaded_file(*, filename: str, content: bytes, content_type: str | None) -> Document:
+def store_uploaded_file(*, filename: str, content: bytes, content_type: str | None,
+                        background_tasks: BackgroundTasks | None = None) -> Document:
     settings = get_settings()
     safe_name = Path(filename).name or "uploaded-file"
     with get_connection() as conn:
@@ -61,11 +69,17 @@ def store_uploaded_file(*, filename: str, content: bytes, content_type: str | No
     if existing:
         return store_new_file_version(
             document_id=existing["id"], filename=safe_name, content=content,
-            content_type=content_type,
+            content_type=content_type, background_tasks=background_tasks,
         )
     digest = hashlib.sha256(content).hexdigest()
     with get_connection() as conn:
         repo = DocumentRepository(conn)
+        matches = repo.find_current_uploads(settings.default_workspace_id, digest)
+        _, same_content_as = upload_dedupe(safe_name, digest, None, matches)
+        version_metadata = {"filename": safe_name, "mime_type": content_type,
+                            "size_bytes": len(content), "sha256": digest}
+        if same_content_as:
+            version_metadata["same_content_as"] = same_content_as
         document = repo.create_document(
             workspace_id=settings.default_workspace_id, owner_id=settings.default_owner_id,
             project_id=settings.default_project_id, title=safe_name,
@@ -82,19 +96,22 @@ def store_uploaded_file(*, filename: str, content: bytes, content_type: str | No
                 workspace_id=settings.default_workspace_id, owner_id=settings.default_owner_id,
                 project_id=settings.default_project_id, document_id=document["id"], content="",
                 storage_path=str(relative_path), source_path=None,
-                metadata={"filename": safe_name, "mime_type": content_type,
-                          "size_bytes": len(content), "sha256": digest},
+                metadata=version_metadata,
             )
         except Exception:
             shutil.rmtree(target.parent.parent, ignore_errors=True)
             raise
         document["current_version_id"] = version["id"]
         document["current_version"] = version
-        return Document.model_validate(document)
+        result = Document.model_validate(document)
+    if background_tasks is not None:
+        background_tasks.add_task(index_version, result.id, result.current_version.id)
+    return result
 
 
 def store_new_file_version(*, document_id: UUID, filename: str, content: bytes,
-                           content_type: str | None) -> Document:
+                           content_type: str | None,
+                           background_tasks: BackgroundTasks | None = None) -> Document:
     settings = get_settings()
     safe_name = Path(filename).name or "uploaded-file"
     digest = hashlib.sha256(content).hexdigest()
@@ -104,6 +121,9 @@ def store_new_file_version(*, document_id: UUID, filename: str, content: bytes,
         if document is None:
             raise FileNotFoundError("Document not found")
         current = document.get("current_version")
+        unchanged, _ = upload_dedupe(safe_name, digest, current)
+        if unchanged:
+            return Document.model_validate(document)
         next_version = int(current["version_number"]) + 1 if current else 1
         relative_path = Path(str(document_id)) / f"v{next_version}" / safe_name
         target = Path(settings.file_storage_dir) / relative_path
@@ -120,9 +140,11 @@ def store_new_file_version(*, document_id: UUID, filename: str, content: bytes,
         except Exception:
             shutil.rmtree(target.parent, ignore_errors=True)
             raise
-        conn.execute("update documents set current_version_id = %s where id = %s",
-                     (version["id"], document_id))
-    return get_document(document_id) or Document.model_validate(document)
+        document["current_version_id"] = version["id"]
+        document["current_version"] = version
+    if background_tasks is not None:
+        background_tasks.add_task(index_version, document_id, version["id"])
+    return Document.model_validate(document)
 
 
 def update_document_metadata(document_id: UUID, payload: DocumentUpdate) -> Document:
@@ -151,7 +173,7 @@ def update_document_content(document_id: UUID, payload: DocumentContentUpdate) -
         )
         document["current_version_id"] = version["id"]
         document["current_version"] = version
-    return get_document(document_id) or Document.model_validate(document)
+    return Document.model_validate(document)
 
 
 def list_documents(limit: int = 50) -> list[Document]:
@@ -170,22 +192,53 @@ def list_document_versions(document_id: UUID) -> list[dict]:
         return DocumentRepository(conn).list_versions(document_id)
 
 
-def ingest_document_chunks(document: Document) -> None:
-    if document.current_version is None:
-        return
-    chunks = chunk_text(document.current_version.content)
-    embeddings = embed_texts([chunk.content for chunk in chunks])
-    rows = [
-        {"content": chunk.content, "chunk_index": chunk.chunk_index,
-         "metadata": chunk.metadata, "embedding": embedding}
-        for chunk, embedding in zip(chunks, embeddings, strict=True)
-    ]
+def mark_current_version_pending(document_id: UUID) -> Document:
     with get_connection() as conn:
-        DocumentRepository(conn).insert_chunks(
-            workspace_id=document.workspace_id, owner_id=document.owner_id,
-            project_id=document.project_id, document_id=document.id,
-            version_id=document.current_version.id, chunks=rows,
-        )
+        repo = DocumentRepository(conn)
+        document = repo.get_document(document_id)
+        if document is None or document["current_version"] is None:
+            raise FileNotFoundError("Document or current version not found")
+        version = document["current_version"]
+        repo.set_index_status(version["id"], "pending")
+        version.update(index_status="pending", index_error=None, indexed_at=None)
+    return Document.model_validate(document)
+
+
+def index_version(document_id: UUID, version_id: UUID) -> str:
+    def load_text():
+        with get_connection() as conn:
+            row = conn.execute(
+                "select * from document_versions where id = %s and document_id = %s",
+                (version_id, document_id),
+            ).fetchone()
+        if row is None:
+            raise FileNotFoundError("Document version not found")
+        version.update(row)
+        return load_version_text(version, get_settings().file_storage_dir, extract_text)
+
+    def write_chunks(rows):
+        with get_connection() as conn:
+            DocumentRepository(conn).replace_chunks(
+                workspace_id=version["workspace_id"], owner_id=version["owner_id"],
+                project_id=version["project_id"], document_id=document_id,
+                version_id=version_id, chunks=rows,
+            )
+
+    def write_status(status, error):
+        with get_connection() as conn:
+            DocumentRepository(conn).set_index_status(version_id, status, error)
+
+    version = {}
+    return index_version_core(
+        document_id, version_id, text_loader=load_text, chunker=chunk_text,
+        embedder=embed_texts, chunk_writer=write_chunks, status_writer=write_status,
+        logger=logger,
+    )
+
+
+def ingest_document_chunks(document: Document) -> None:
+    if document.current_version is not None:
+        index_version(document.id, document.current_version.id)
 
 
 def ingest_document(path: str | Path, *, title: str | None = None, project_id: UUID | None = None) -> Document:
@@ -203,6 +256,11 @@ def ingest_document(path: str | Path, *, title: str | None = None, project_id: U
         )
     )
 
-    ingest_document_chunks(document)
+    status = index_version(document.id, document.current_version.id)
+    if status != "indexed":
+        # The script must not go on to search an unindexed document.
+        refreshed = get_document(document.id)
+        error = refreshed.current_version.index_error if refreshed and refreshed.current_version else None
+        raise RuntimeError(f"Indexing finished with status {status}: {error or 'no details'}")
 
     return get_document(document.id) or document

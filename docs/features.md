@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | **Personal Planet** | Eight-region 3D world, drag rotation, hover feedback, pause and reset, island close-ups that link to pages | Requires WebGL; regions without destinations are still empty |
 | **Activity Roulette** | Work / study / rest pools, fatigue-aware selection, focus and break timers, pause and history | Browser storage in development; D1 in production |
-| **Knowledge Backend** | Original files and versions, text extraction utilities, chunking, embeddings, hybrid retrieval with source references | Independent Python + PostgreSQL / pgvector service; not connected to the Files UI |
+| **Knowledge Backend** | Original files and versions, automatic background extraction and indexing, hybrid retrieval with source references | Independent Python + PostgreSQL / pgvector service; not wired into the frontend |
 
 ## More experiments
 
@@ -49,5 +49,5 @@ For the independent knowledge backend, see the [backend setup and API examples](
 
 - The app supports English and Simplified Chinese. Use the language control on the planet homepage or Console header; the preference is saved in this browser. README language links switch documentation separately. The main screenshots show the English UI.
 - Screenshots come from local runs: Atlas shows a locally created English demo map and Activity Roulette uses demo activities. No personal production data is shown.
-- File upload and indexing are separate in the knowledge backend. Upload endpoints store originals and versions; they do not automatically extract or index them. Text ingestion via the document-creation endpoint or the ingestion script (Markdown/TXT, CSV/TSV, PDF, DOCX, XLSX, PPTX) has its own chunking and embedding flow.
-- Multi-format extraction is used by the ingestion script, but uploaded files are not extracted automatically and the upload-to-search workflow is not wired into the frontend. The README diagram describes the code flow; it is not evidence of a live database or embedding-service test.
+- Knowledge-backend uploads are extracted and indexed automatically in the background, with per-version status and a reindex endpoint. Supported extraction includes Markdown/TXT, CSV/TSV, PDF text layers, DOCX, XLSX/XLSM, and PPTX; OCR is not supported. Text document creation and the ingestion script index synchronously through the same indexing function.
+- The upload-to-search workflow is not wired into the frontend. Identical uploads with the same filename and SHA-256 reuse the current version; a new document with a different filename and matching content records links in version metadata. The README diagram describes the code flow; it is not evidence of a live database or embedding-service test.

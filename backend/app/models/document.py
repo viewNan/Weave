@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -34,6 +34,9 @@ class DocumentVersion(BaseModel):
     storage_path: str | None = None
     source_path: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+    index_status: Literal["pending", "indexed", "failed", "no_text", "unsupported"] | None = None
+    index_error: str | None = None
+    indexed_at: datetime | None = None
     created_at: datetime
 
 

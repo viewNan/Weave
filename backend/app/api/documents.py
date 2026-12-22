@@ -1,7 +1,7 @@
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import BackgroundTasks, APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from app.core.config import get_settings
@@ -10,28 +10,29 @@ from app.models.document import Document, DocumentContentUpdate, DocumentCreate,
 from app.services.document_service import (create_document, get_document, ingest_document_chunks,
                                             list_documents, store_new_file_version, store_uploaded_file,
                                             update_document_content, update_document_metadata,
-                                            list_document_versions)
+                                            list_document_versions, index_version, mark_current_version_pending)
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
 
 @router.post("/upload", response_model=Document)
-async def upload_document(file: UploadFile = File(...)) -> Document:
+async def upload_document(background_tasks: BackgroundTasks, file: UploadFile = File(...)) -> Document:
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
-    return store_uploaded_file(filename=file.filename or "uploaded-file", content=content, content_type=file.content_type)
+    return store_uploaded_file(filename=file.filename or "uploaded-file", content=content, content_type=file.content_type,
+                               background_tasks=background_tasks)
 
 
 @router.post("/{document_id}/upload", response_model=Document)
-async def upload_document_version(document_id: UUID, file: UploadFile = File(...)) -> Document:
+async def upload_document_version(document_id: UUID, background_tasks: BackgroundTasks, file: UploadFile = File(...)) -> Document:
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
     try:
         return store_new_file_version(
             document_id=document_id, filename=file.filename or "uploaded-file",
-            content=content, content_type=file.content_type,
+            content=content, content_type=file.content_type, background_tasks=background_tasks,
         )
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -108,8 +109,20 @@ def update_document(document_id: UUID, payload: DocumentUpdate) -> Document:
 
 
 @router.put("/{document_id}/content", response_model=Document)
-def update_content(document_id: UUID, payload: DocumentContentUpdate) -> Document:
+def update_content(document_id: UUID, payload: DocumentContentUpdate, background_tasks: BackgroundTasks) -> Document:
     try:
-        return update_document_content(document_id, payload)
+        document = update_document_content(document_id, payload)
+        background_tasks.add_task(index_version, document.id, document.current_version.id)
+        return document
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/{document_id}/reindex", response_model=Document)
+def reindex_document(document_id: UUID, background_tasks: BackgroundTasks) -> Document:
+    try:
+        document = mark_current_version_pending(document_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    background_tasks.add_task(index_version, document.id, document.current_version.id)
+    return document

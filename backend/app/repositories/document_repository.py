@@ -5,6 +5,7 @@ from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from app.ingestion.embedding import to_pgvector
+from app.ingestion.indexing import INDEX_STATUSES
 
 
 class DocumentRepository:
@@ -65,9 +66,9 @@ class DocumentRepository:
             """
             insert into document_versions (
                 id, workspace_id, owner_id, project_id, document_id, created_by,
-                version_number, content, storage_path, source_path, metadata
+                version_number, content, storage_path, source_path, metadata, index_status
             )
-            values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'pending')
             returning *
             """,
             (
@@ -165,6 +166,32 @@ class DocumentRepository:
         ).fetchone()
         return dict(row) if row else None
 
+    def find_current_uploads(self, workspace_id: UUID, sha256: str) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            """select d.id, v.metadata from documents d
+               join document_versions v on v.id = d.current_version_id
+               where d.workspace_id = %s and v.metadata->>'sha256' = %s""",
+            (workspace_id, sha256),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def set_index_status(self, version_id: UUID, status: str, error: str | None = None) -> None:
+        if status not in INDEX_STATUSES:
+            raise ValueError("Invalid index status")
+        self.conn.execute(
+            """update document_versions set index_status = %s, index_error = %s,
+               indexed_at = case when %s = 'indexed' then now() else null end
+               where id = %s""",
+            (status, error, status, version_id),
+        )
+
+    def replace_chunks(self, *, version_id: UUID, **kwargs) -> None:
+        # A savepoint rolls back both deletion and inserts even if the caller catches errors.
+        with self.conn.transaction():
+            self.conn.execute("select id from document_versions where id = %s for update", (version_id,))
+            self.conn.execute("delete from chunks where version_id = %s", (version_id,))
+            self.insert_chunks(version_id=version_id, **kwargs)
+
     def list_versions(self, document_id: UUID) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             "select * from document_versions where document_id = %s order by version_number desc",
@@ -176,7 +203,8 @@ class DocumentRepository:
         rows = self.conn.execute(
             """
             select d.*, v.version_number, v.content, v.storage_path, v.source_path,
-                   v.metadata as version_metadata, v.created_at as version_created_at
+                   v.metadata as version_metadata, v.created_at as version_created_at,
+                   v.index_status, v.index_error, v.indexed_at
             from documents d
             left join document_versions v on v.id = d.current_version_id
             where d.workspace_id = %s
@@ -198,6 +226,9 @@ class DocumentRepository:
                     "source_path": item.pop("source_path"),
                     "metadata": item.pop("version_metadata"),
                     "created_at": item.pop("version_created_at"),
+                    "index_status": item.pop("index_status"),
+                    "index_error": item.pop("index_error"),
+                    "indexed_at": item.pop("indexed_at"),
                 }
             else:
                 item["current_version"] = None
@@ -237,7 +268,7 @@ class DocumentRepository:
             from chunks c
             join documents d on d.id = c.document_id
             join document_versions v on v.id = c.version_id
-            where c.workspace_id = %s
+            where c.workspace_id = %s and c.version_id = d.current_version_id
             {project_filter}
             order by c.embedding <=> %s::vector
             limit %s

@@ -54,6 +54,11 @@ create table if not exists document_versions (
     unique (document_id, version_number)
 );
 
+-- Nullable to preserve the unknown indexing state of pre-existing versions.
+alter table document_versions add column if not exists index_status text;
+alter table document_versions add column if not exists index_error text;
+alter table document_versions add column if not exists indexed_at timestamptz;
+
 alter table documents drop constraint if exists documents_current_version_fk;
 alter table documents add constraint documents_current_version_fk
     foreign key (current_version_id) references document_versions(id) on delete set null;
