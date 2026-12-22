@@ -22,7 +22,7 @@ def search_knowledge(query: str, *, workspace_id: UUID | None = None,
     params.extend([query, vector, workspace_id])
     if project_id:
         params.append(project_value)
-    params.extend([vector, limit])
+    params.append(limit)
     sql = f"""
         select c.document_id, d.title, c.content, c.id as chunk_id, c.version_id,
                v.version_number, c.chunk_index, c.metadata as chunk_metadata,
