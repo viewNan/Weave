@@ -75,7 +75,7 @@
 /* The letter being written: an envelope 170 × 112 with the paper between its back and front. */
 .gb-composer { position: fixed; z-index: 950; width: 170px; height: 112px; filter: drop-shadow(0 10px 14px rgb(180 120 80 / .2)); transition: transform .35s cubic-bezier(.3, 1.5, .5, 1), opacity .3s; font-family: Georgia, 'Songti SC', 'Hiragino Mincho ProN', serif; }
 .gb-is-hidden { transform: scale(0); }
-.gb-is-fly { opacity: 0; transition: transform .75s cubic-bezier(.55, -.2, .35, 1), opacity .75s .1s; }
+.gb-is-fly { opacity: 0; transition: transform 1s cubic-bezier(.5, -.25, .5, 1), opacity .3s .7s; }
 .gb-composer > * { position: absolute; }
 .gb-back, .gb-front { inset: 0; border-radius: 7px; }
 .gb-back { background: #E9CDB9; }
@@ -92,7 +92,11 @@
 .gb-is-out .gb-paper { top: -100px; }
 .gb-composer:is(.gb-is-write, .gb-is-insert) .gb-paper { z-index: 6; left: -50px; top: -262px; width: 270px; height: 240px; box-shadow: 0 18px 40px rgb(180 120 80 / .23), 0 0 0 1px #EAD9CC; transform: rotate(-1deg); }
 .gb-is-write .gb-paper { touch-action: none; }
-.gb-is-insert .gb-paper { transform: translate(0, 272px) scale(.54) !important; transition: transform .5s cubic-bezier(.5, 0, .6, 1); }
+/* A dog-eared corner: the paper is cut there and its back folds over. */
+.gb-composer:is(.gb-is-write, .gb-is-insert) .gb-paper { clip-path: polygon(-60px -60px, 330px -60px, 330px 300px, 270px 240px, 270px 216px, 246px 240px, 270px 240px, 330px 300px, -60px 300px); }
+.gb-paper-body::after { content: ''; position: absolute; right: 0; bottom: 0; width: 24px; height: 24px; background: linear-gradient(135deg, #F1DDCD 0 50%, transparent 50%); filter: drop-shadow(-1px -1px 1px rgb(180 120 80 / .25)); }
+/* Behind the envelope's front, and as small as the tucked paper by the end. */
+.gb-composer.gb-is-insert .gb-paper { z-index: 1; transform: translate(0, 272px) scale(.54, .4) !important; transition: transform .7s cubic-bezier(.4, 0, .4, 1); }
 .gb-composer:is(.gb-is-tucked, .gb-is-closed, .gb-is-stamp, .gb-is-fly) .gb-paper, .gb-paper.gb-dragging { transition: none; }
 .gb-shake { animation: gb-shake .4s; }
 @keyframes gb-shake { 25% { margin-left: -6px; } 75% { margin-left: 6px; } }
@@ -108,9 +112,24 @@
 .gb-paper .gb-notice { color: #7E6D61; }
 .gb-count { position: absolute; left: 16px; bottom: 14px; color: #7E6D61; font: 11px 'DM Sans', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .gb-paper .gb-close { position: absolute; top: 0; right: 0; width: 32px; height: 28px; }
-.gb-send { position: absolute; left: 50%; bottom: 6px; display: grid; place-items: center; width: 36px; height: 36px; margin-left: -18px; padding: 0; border: 1px solid #F2C4A6; border-radius: 50%; background: #FFF1E6; color: #B4501F; animation: gb-nudge 1.6s ease-in-out infinite; }
-.gb-send:hover { background: #FFDCC4; }
+.gb-send { position: absolute; left: 50%; bottom: 6px; display: grid; place-items: center; width: 44px; height: 40px; margin-left: -22px; padding: 0; border: 0; background: none; color: #B4663C; animation: gb-nudge 1.6s ease-in-out infinite; }
+.gb-send svg { width: 24px; height: 26px; }
+.gb-send:hover { color: #8F3F16; }
 .gb-send.gb-idle { opacity: .45; animation: none; }
+/* The dove lands on the closed envelope and waits; it leaves with the letter, or alone when the paper comes out again. */
+.gb-dove { left: 50%; top: -57px; z-index: 5; width: 80px; height: 63px; margin-left: -40px; opacity: 0; pointer-events: none; transform: translate(-70px, -60px) rotate(12deg); transition: transform .5s cubic-bezier(.3, 1.1, .5, 1), opacity .3s; }
+.gb-composer:is(.gb-is-closed, .gb-is-stamp, .gb-is-fly) .gb-dove { opacity: 1; transform: none; }
+.gb-is-closed .gb-dove { pointer-events: auto; cursor: pointer; }
+.gb-wing { transform-box: fill-box; transform-origin: 100% 100%; }
+.gb-is-closed .gb-wing { animation: gb-flap .16s ease-in-out 4 alternate; }
+.gb-is-closed .gb-dove:hover .gb-wing { animation: gb-flap .2s ease-in-out infinite alternate; }
+.gb-is-fly .gb-wing { animation: gb-flap .12s ease-in-out infinite alternate; }
+@keyframes gb-flap { to { transform: scaleY(-.5); } }
+.gb-confirm { left: 50%; top: calc(100% + 12px); display: flex; gap: 8px; opacity: 0; transform: translateX(-50%); transition: opacity .2s; }
+.gb-is-closed .gb-confirm { opacity: 1; transition-delay: .25s; }
+.gb-confirm button { min-height: 40px; padding: 0 16px; border: 1px solid #EAD9CC; border-radius: 999px; background: #FFFDF9; color: #55635E; font: 13px 'DM Sans', system-ui, sans-serif; white-space: nowrap; }
+.gb-confirm .gb-go { border-color: #B4501F; background: #B4501F; color: #fff; font-weight: 600; }
+.gb-confirm .gb-go:hover { background: #9A4218; }
 @keyframes gb-nudge { 50% { transform: translateY(4px); } }
 
 @media (prefers-reduced-motion: reduce) {
