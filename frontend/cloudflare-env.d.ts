@@ -3,6 +3,8 @@ declare global {
     PUSH_SUBSCRIPTIONS_DB?: {
       prepare(query: string): { bind(...values: string[]): { run(): Promise<unknown>; first<T>(): Promise<T | null>; all<T>(): Promise<{ results: T[] }> } };
     };
+    /** The demo site's database, bound to the production Worker so the owner can review its guestbook. */
+    DEMO_GUESTBOOK_DB?: CloudflareEnv['PUSH_SUBSCRIPTIONS_DB'];
     VAPID_PUBLIC_KEY?: string;
     VAPID_PRIVATE_KEY?: string;
     VAPID_SUBJECT?: string;

@@ -1,6 +1,7 @@
 import { LanguageProvider } from '../shared/i18n/LanguageProvider';
 import { DemoBadge } from '../components/DemoBadge';
 import DemoTour from '../features/demo/ui/DemoTour';
+import Guestbook from '../features/demo/ui/Guestbook';
 import { demoMode } from '../shared/demo';
 import type { Metadata } from 'next';
 import './globals.css';
@@ -13,5 +14,5 @@ export const metadata: Metadata = {
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return <html lang={demoMode ? 'ja' : 'en'}><body><LanguageProvider>{demoMode && <DemoBadge />}{children}{demoMode && <DemoTour />}</LanguageProvider></body></html>;
+  return <html lang={demoMode ? 'ja' : 'en'} className={demoMode ? 'demo-site' : undefined}><body><LanguageProvider>{demoMode && <DemoBadge />}{children}{demoMode && <DemoTour />}{demoMode && <Guestbook />}</LanguageProvider></body></html>;
 }

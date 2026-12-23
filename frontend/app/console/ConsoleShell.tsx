@@ -1,7 +1,7 @@
 'use client';
 import { LanguageSwitcher, useLanguage } from '../../shared/i18n/LanguageProvider';
 
-import { Archive, Bell, ChevronDown, ClipboardCheck, Dices, FileText, LayoutDashboard, Map, Menu, Settings, Sun, UtensilsCrossed, X } from 'lucide-react';
+import { Archive, Bell, ChevronDown, ClipboardCheck, Dices, FileText, LayoutDashboard, Mail, Map, Menu, Settings, Sun, UtensilsCrossed, X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { shownInBuild } from '../../shared/demo';
 import { useState } from 'react';
@@ -17,6 +17,7 @@ const allNav = [
   { href: '/console/notifications', label: 'Notifications', icon: Bell },
   { href: '/console/files', label: 'Files', icon: FileText },
   { href: '/console/atlas', label: 'Atlas', icon: Map },
+  { href: '/console/guestbook', label: '演示站留言', icon: Mail },
 ];
 const nav = allNav.filter(item => shownInBuild(item.href));
 // Eat sits after the first two entries of the full list.

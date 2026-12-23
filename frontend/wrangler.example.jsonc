@@ -25,6 +25,8 @@
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
+    // Optional: bind the demo site's database here to review its letters at /console/guestbook (docs/guestbook.md).
+    // ,{ "binding": "DEMO_GUESTBOOK_DB", "database_name": "weave-demo", "database_id": "00000000-0000-0000-0000-000000000000" }
   ],
   "env": {
     "preview": {
