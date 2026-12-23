@@ -13,7 +13,7 @@ export const DEMO_DISABLED_MESSAGE = '演示环境中无法使用此功能。';
 export const DEMO_BUSY_MESSAGE = '操作太频繁，请等一分钟再试。';
 
 // Features that send push notifications, call AI services or open the MCP connector stay off in the demo.
-const blockedPrefixes = ['/api/internal/alerts', '/api/push', '/api/internal/notifications', '/api/internal/mcp', '/console/connect', '/morning-brief/subscribe',
+const blockedPrefixes = ['/api/internal/alerts', '/api/internal/guestbook', '/api/push', '/api/internal/notifications', '/api/internal/mcp', '/console/connect', '/morning-brief/subscribe',
   '/api/internal/morning-brief/regenerate', '/api/internal/morning-brief/push', '/api/internal/recipes/daily/push', '/api/internal/recipes/notifications'];
 const readOnlyPaths = new Set(['/api/notification-preferences']);
 
@@ -31,11 +31,16 @@ export function demoGate(request: Request): Response | null {
   return null;
 }
 
-/** Slows down one visitor who sends far more requests than a person would, so nobody can use up the demo's
- *  daily Worker and database quota. Counted per address; an IPv6 visitor owns a whole /64, so that counts as one. */
-export async function demoRateLimit(request: Request, env: DemoEnv): Promise<Response | null> {
+/** Who a request counts for: the address, or for IPv6 the /64 a visitor owns. */
+export function visitorAddress(request: Request) {
   const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
-  const key = ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip;
+  return ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip;
+}
+
+/** Slows down one visitor who sends far more requests than a person would, so nobody can use up the demo's
+ *  daily Worker and database quota. */
+export async function demoRateLimit(request: Request, env: DemoEnv): Promise<Response | null> {
+  const key = visitorAddress(request);
   const writes = request.method !== 'GET' && request.method !== 'HEAD';
   for (const limiter of [env.DEMO_REQUEST_LIMIT, writes ? env.DEMO_WRITE_LIMIT : undefined]) {
     if (limiter && !(await limiter.limit({ key })).success) return Response.json({ error: DEMO_BUSY_MESSAGE }, { status: 429, headers: { ...headers, 'Retry-After': '60' } });

@@ -131,6 +131,7 @@ export const demoTables = [
   'meal_logs', 'daily_recipe_recommendations', 'recipe_generation_runs', 'recipe_login_attempts', 'food_preferences', 'recipes', 'recipe_categories',
   'morning_brief_generation_locks', 'morning_brief_regenerations', 'morning_briefs', 'atlas_documents', 'atlas_maps',
   'notification_preferences', 'push_subscriptions', 'mcp_audit', 'mcp_tokens', 'mcp_codes', 'mcp_clients', 'private_prompts',
+  'demo_guestbook_salt', // Not demo_guestbook: visitors' letters outlive the daily reset.
 ] as const;
 
 export const DEMO_MARKER = 'demo_database';
