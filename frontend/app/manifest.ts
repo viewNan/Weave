@@ -5,7 +5,9 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'Weave — A world of your own',
     short_name: 'Weave',
     description: 'A little planet for everything you learn, build, and remember.',
-    start_url: '/',
+    // No start_url on purpose: a home-screen icon then opens the page it was saved from.
+    // scope keeps every page inside the installed app; without it, it would default to that page's folder.
+    scope: '/',
     display: 'standalone',
     background_color: '#0b1020',
     theme_color: '#0b1020',
