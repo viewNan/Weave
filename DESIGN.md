@@ -1,6 +1,6 @@
 # Console UI rules
 
-Read before changing any Console page. These sit on top of the shadcn component language required by `AGENTS.md`; the Personal Planet homepage follows its own skill instead. Use the Console tokens in `frontend/app/console/console.css` (`background`, `muted`, `border`, `foreground`, `muted-foreground`, `primary`) rather than raw hex values.
+Read before changing any Console page. These sit on top of the shadcn component language required by `AGENTS.md`; the Personal Planet homepage follows its own skill instead, and `/console/moments` keeps its own look (see the end). Use the Console tokens in `frontend/app/console/console.css` (`background`, `muted`, `border`, `foreground`, `muted-foreground`, `primary`) rather than raw hex values.
 
 ## Surfaces
 
@@ -21,3 +21,11 @@ Read before changing any Console page. These sit on top of the shadcn component 
 
 - Main pages show a name, one status word and the actions; counts and breakdowns belong in dialogs.
 - Rows stay on one line and truncate; check phone width (about 375px) for wrapping before finishing.
+
+## Exception: 闪光点 (`/console/moments`)
+
+A private notebook used mostly on a phone, so it is warmer than the rest of the Console: flat illustration, large rounded cards, its own light palette in `frontend/features/moments/ui/moments.module.css`. Do not copy that palette to other pages, and do not restyle this page to the rules above.
+
+- The writing page only holds writing, and fits one phone screen without scrolling.
+- Charts show what was written, never a target: no streaks, scores, reminders or automatic praise. "想不起来", "这个月没遇到" and an unanswered question stay different from "没有".
+- Shapes and icons carry the kind of a note as well as colour.

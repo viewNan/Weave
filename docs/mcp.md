@@ -1,8 +1,8 @@
 # Weave Practice MCP 接口文档
 
-Weave 提供基于 **Streamable HTTP（无状态 JSON-RPC 2.0）** 的 MCP Server，用于让外部 AI 客户端（如 ChatGPT、Claude 等）直接读写个人面试练习题库、生成快反/GD 题目、安排今日复习计划并记录练习点评。
+Weave 提供基于 **Streamable HTTP（无状态 JSON-RPC 2.0）** 的 MCP Server，用于让外部 AI 客户端（如 ChatGPT、Claude 等）直接读写个人面试练习题库、生成快反/GD 题目、安排今日复习计划并记录练习点评；也可以读取「闪光点」私人记录、按用户要求添加新的一条。
 
-> **安全边界**：所有 MCP 工具只支持读取、新增、修改与归档（可恢复），**不提供任何永久删除操作**；所有响应均带 `Cache-Control: no-store`。
+> **安全边界**：所有 MCP 工具只支持读取、新增、修改与归档（可恢复），**不提供任何永久删除操作**；「闪光点」只能读取和新增，不能修改或删除；所有响应均带 `Cache-Control: no-store`。
 
 ---
 
@@ -58,6 +58,7 @@ Weave 提供基于 **Streamable HTTP（无状态 JSON-RPC 2.0）** 的 MCP Serve
 | `practice_find_codes` | 按编号找题 | `codes` (必填，每行一个编号) | 按粘贴顺序解析编号列表，分别返回可见题、已归档题与未匹配编号。 |
 | `practice_import_history` | 导入记录 | `import_id?` | 不传列出历史导入；传入 `import_id` 返回该次导入的新增与前后变更明细。 |
 | `practice_export` | 导出题库 | `set_ids?: string[]` | 导出指定题库（默认全部）的完整 Markdown（含参考稿、练习记录及已归档内容）。 |
+| `moments_list` | 查看闪光点 | `from?`, `to?` (`YYYY-MM-DD`), `kind?` (`rough`\|`decision`\|`surprise`\|`told`\|`other`), `search?`, `limit?` (1–300, 默认 100), `offset?` | 按日期倒序返回私人记录和每月回想。没填的内容不会返回；`forgot`（想不起来）和 `absent`（这个月没遇到）都不等于“没有”。 |
 
 ### 3.2 写入工具（`destructiveHint: false`）
 
@@ -78,6 +79,7 @@ Weave 提供基于 **Streamable HTTP（无状态 JSON-RPC 2.0）** 的 MCP Serve
 | `practice_save_template` | 保存练习模板 | `template_id?`, `name?`, `codes?`, `archived?` | 创建自定义编号列表模板，或重命名/归档已有模板。 |
 | `practice_update_attempt` | 修改练习记录 | `question` (必填), `attempt_id` (必填), `rating?`, `note?`, `hidden?` | 修改历史练习的评级/备注，或隐藏/恢复该条记录。 |
 | `practice_set_goal` | 设置每日目标 | `goal` (整数 1–500, 必填) | 设置每日练习目标题数。 |
+| `moments_add` | 记一条闪光点 | `text` (必填, ≤10000 字), `kind?`, `happened_on?` (默认日本时间今天), `context?`, `hard?`, `did?`, `later?`, `care?` | 用用户自己的话新增一条，页面上会标明由 AI 记录。只在用户要求时调用，用户没说的内容不要填。 |
 
 ---
 
