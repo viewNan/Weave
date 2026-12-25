@@ -12,8 +12,8 @@ const headers = { 'Cache-Control': 'private, no-store' };
 export const DEMO_DISABLED_MESSAGE = '演示环境中无法使用此功能。';
 export const DEMO_BUSY_MESSAGE = '操作太频繁，请等一分钟再试。';
 
-// Features that send push notifications, call AI services or open the MCP connector stay off in the demo.
-const blockedPrefixes = ['/api/internal/alerts', '/api/internal/guestbook', '/api/push', '/api/internal/notifications', '/api/internal/mcp', '/console/connect', '/morning-brief/subscribe',
+// Features that send push notifications, call AI services, open the MCP connector or hold private notes stay off in the demo.
+const blockedPrefixes = ['/api/internal/alerts', '/api/internal/guestbook', '/api/internal/moments', '/api/push', '/api/internal/notifications', '/api/internal/mcp', '/console/connect', '/morning-brief/subscribe',
   '/api/internal/morning-brief/regenerate', '/api/internal/morning-brief/push', '/api/internal/recipes/daily/push', '/api/internal/recipes/notifications'];
 const readOnlyPaths = new Set(['/api/notification-preferences']);
 

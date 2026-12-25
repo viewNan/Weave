@@ -21,6 +21,7 @@
 | **Atlas** | Searchable map library, example maps, typed nodes and relationships, hierarchy, folding and saved canvases | tldraw + D1 |
 | **Morning Brief** | AI-generated briefs, source links, editable text, guided regeneration, history and push | Requires OpenAI and D1; scheduled by the Worker |
 | **Eat** | Three daily menu candidates, actual meal records, ratings, recipes and categories | D1; AI recommendations require OpenAI |
+| **Moments** | Private notes, typed or spoken; browse by week or month, look back on decisions, monthly look-back, text export, and read / add access for connected AI apps | D1; voice input requires OpenAI and recordings are not stored; not available on the demo site |
 | **Files** | Example file list with filename / project search | Mock data in the Console |
 | **Notifications & settings** | Web Push subscriptions, test notifications, Morning Brief and Daily Recipe switches | D1 + VAPID; delivery requires device testing |
 

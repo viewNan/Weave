@@ -11,10 +11,10 @@ export type Tool = {
   run(service: PracticeService, args: Args): Promise<unknown>;
 };
 
-const str = (description: string, extra: Record<string, unknown> = {}) => ({ type: 'string', description, ...extra });
-const schema = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
-const read = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
-const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+export const str = (description: string, extra: Record<string, unknown> = {}) => ({ type: 'string', description, ...extra });
+export const schema = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
+export const read = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+export const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 const clip = (value: string, max: number) => value.length > max ? `${value.slice(0, max)}…` : value;
 
 async function bank(service: PracticeService) {

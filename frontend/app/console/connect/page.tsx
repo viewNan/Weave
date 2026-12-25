@@ -28,7 +28,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
       <Card>
         <CardHeader>
           <CardTitle className="text-xl">连接 AI 应用</CardTitle>
-          <CardDescription>{problem ? '这个连接请求无法继续。' : '批准后，这个应用可以读取和修改你的练习题库。'}</CardDescription>
+          <CardDescription>{problem ? '这个连接请求无法继续。' : '批准后，这个应用可以读取和修改你的练习题库，也能看到你在「闪光点」里写的内容。'}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           {problem ? <p className="text-sm text-foreground">{problem}</p> : (
@@ -37,7 +37,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
                 <div className="flex justify-between gap-4 px-4 py-3"><dt className="text-muted-foreground">应用</dt><dd className="truncate font-medium">{name}</dd></div>
                 <div className="flex justify-between gap-4 px-4 py-3"><dt className="text-muted-foreground">授权后返回</dt><dd className="truncate font-medium">{host}</dd></div>
               </dl>
-              <p className="text-sm text-muted-foreground">它可以查看题目和练习记录，添加题目、点评、复习计划和面试，也可以修改题目内容。不能删除或归档任何内容。如果你没有在 AI 应用里发起连接，请点拒绝。</p>
+              <p className="text-sm text-muted-foreground">它可以查看题目和练习记录，添加题目、点评、复习计划和面试，也可以修改题目内容。它还可以查看「闪光点」的全部记录，帮你添加新的，但不能修改或删除。练习内容也不能删除或归档。如果你没有在 AI 应用里发起连接，请点拒绝。</p>
               <form method="post" action="/api/internal/mcp/authorize" className="flex justify-end gap-2">
                 {fields.map(key => <input key={key} type="hidden" name={key} value={params[key]} />)}
                 <Button type="submit" name="decision" value="deny" variant="outline">拒绝</Button>

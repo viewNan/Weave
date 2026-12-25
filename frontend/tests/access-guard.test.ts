@@ -20,7 +20,7 @@ const request = (path: string, headers: Record<string, string> = {}, origin = 'h
 const status = async (value: Request, config: object = env) => (await guardRequest(value, config, dependencies))?.status ?? 200;
 
 test('protected paths reject requests without a token, including forged headers', async () => {
-  for (const path of ['/console', '/console/atlas', '/api/internal/study', '/api/push/subscribe', '/api/notification-preferences', '/push', '/settings', '/api/internal/notifications/x', '/%61pi/internal/study', '/unknown', '/_next/image']) {
+  for (const path of ['/console', '/console/atlas', '/console/moments', '/api/internal/moments', '/api/internal/study', '/api/push/subscribe', '/api/notification-preferences', '/push', '/settings', '/api/internal/notifications/x', '/%61pi/internal/study', '/unknown', '/_next/image']) {
     assert.equal(await status(request(path)), 403, path);
   }
   assert.equal(await status(request('/api/internal/study', { origin: 'https://weave.example', 'x-weave-client': 'admin' })), 403);

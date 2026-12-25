@@ -31,16 +31,17 @@ test('anyone with the link reaches the demo without signing in', () => {
 });
 
 test('visitors cannot reach push, MCP, live AI or hidden pages', async () => {
-  for (const path of ['/api/push/subscriptions', '/api/internal/notifications/test', '/api/internal/morning-brief/regenerate', '/api/internal/recipes/daily/push', '/mcp']) {
+  for (const path of ['/api/push/subscriptions', '/api/internal/notifications/test', '/api/internal/morning-brief/regenerate', '/api/internal/recipes/daily/push', '/api/internal/moments', '/api/internal/moments/transcribe', '/mcp']) {
     const response = demoGate(page(path, { method: 'POST' }));
     assert.equal(response?.status, 403, path); assert.deepEqual(await response!.json(), { error: DEMO_DISABLED_MESSAGE });
   }
   assert.equal(demoGate(page('/api/notification-preferences', { method: 'PUT' }))?.status, 403);
   assert.equal(demoGate(page('/api/notification-preferences')), null);
-  for (const path of ['/morning-brief', '/console/notifications', '/console/settings']) {
+  for (const path of ['/morning-brief', '/console/notifications', '/console/settings', '/console/moments']) {
     const response = demoGate(page(path));
     assert.equal(response?.status, 303, path); assert.equal(new URL(response!.headers.get('location')!).pathname, '/console');
   }
+  assert.equal(demoGate(page('/api/internal/moments'))?.status, 403);
   assert.equal(demoBlocked('GET', '/api/pushy'), false);
   assert.equal(hiddenInDemo('/console/practice'), false); assert.equal(hiddenInDemo('/morning-brief?x=1'), true);
 });
