@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download } from 'lucide-react';
+import { ChevronDown, Download } from 'lucide-react';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
 import { kindLabels, kinds, weekOf, type Kind, type Moment } from '../domain';
 import { kindColors, Town, type House } from './art';
@@ -45,7 +45,7 @@ export default function TownPage({ data: { today, moments, months }, wide, open,
       : <div className={s.list}>{list.slice(0, shown).map(moment => caring && open !== moment.id
         ? <button key={moment.id} type="button" className={s.quote} style={{ background: kindColors[moment.kind] }} onClick={() => setOpen(moment.id)}>{moment.care}<small>{moment.text}<br />{dayLabel(moment.happened_on, today, language)}</small></button>
         : <div key={moment.id} ref={open === moment.id ? opened : undefined} className={open === moment.id ? s.full : undefined}><MomentCard moment={moment} today={today} open={open === moment.id} toggle={() => setOpen(open === moment.id ? '' : moment.id)} actions={actions} /></div>)}</div>}
-    {list.length > shown && <button type="button" className={`${s.plain} ${s.wide}`} onClick={() => setCount(shown + PAGE)}>{t('再往前看')}</button>}
+    {list.length > shown && <button type="button" className={`${s.plain} ${s.wide}`} aria-label={t('再往前看')} title={t('再往前看')} onClick={() => setCount(shown + PAGE)}><ChevronDown aria-hidden="true" /></button>}
     {exporting && <ExportSheet data={{ today, moments, months }} close={() => setExporting(false)} />}
   </div>;
 }

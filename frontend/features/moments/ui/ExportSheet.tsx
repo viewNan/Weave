@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { Copy, Download, X } from 'lucide-react';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
 import { exportMoments, type ExportRange } from '../export';
 import type { Data } from './Moments';
@@ -23,7 +23,7 @@ export default function ExportSheet({ data, close }: { data: Data; close: () => 
     <header><h2>{t('导出')}</h2><button type="button" className={s.icon} aria-label={t('关闭')} title={t('关闭')} onClick={close}><X aria-hidden="true" /></button></header>
     <div className={s.tags} role="group" aria-label={t('导出哪段时间')}>{ranges.map(item => <button key={item.key} type="button" aria-pressed={range === item.key} onClick={() => { setRange(item.key); setNote(''); }}>{t(item.label)}</button>)}</div>
     <pre tabIndex={0}>{text}</pre>
-    <div className={s.two}><button type="button" onClick={download}>{t('存成文件')}</button><button type="button" className={s.save} onClick={() => void copy()}>{t('复制全文')}</button></div>
+    <div className={s.two}><button type="button" aria-label={t('存成文件')} title={t('存成文件')} onClick={download}><Download aria-hidden="true" /></button><button type="button" className={s.save} aria-label={t('复制全文')} title={t('复制全文')} onClick={() => void copy()}><Copy aria-hidden="true" /></button></div>
     <p className={s.small} role="status">{note && t(note)}</p>
     <p className={s.small}>{t('也可以让 Claude 直接看、帮你记。')}<button type="button" className={s.link} aria-expanded={how} onClick={() => setHow(!how)}>{t('怎么连上')}</button></p>
     {how && <p className={s.small}>{t('在 Claude 的设置里找到“连接器”，添加自定义连接器，填这个地址，再按提示同意。它能看、能帮你记，不能改也不能删。')}<code>{`${location.origin}/mcp`}</code></p>}

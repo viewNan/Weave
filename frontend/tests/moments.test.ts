@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test from 'node:test';
 import { handleMcpRequest } from '../features/mcp/http.ts';
-import { addMonths, amountLabels, amountsFor, followUpLabels, japanToday, kindLabels, lookBackLabels, monthAnswers, monthQuestions, newestFirst, pastDay, prompts, recentMonths, weekOf, type Moment } from '../features/moments/domain.ts';
+import { addMonths, amountLabels, amountsFor, followUpLabels, japanToday, kindLabels, lookBackLabels, monthAnswers, monthQuestions, newestFirst, pastDay, prompts, recentMonths, weekOf, writtenAt, type Moment } from '../features/moments/domain.ts';
 import { exportMoments, noteText } from '../features/moments/export.ts';
 import { MomentService } from '../features/moments/service.ts';
 import { onlyRemoves, transcribeMoment } from '../features/moments/transcribe.ts';
@@ -35,6 +35,11 @@ test('days follow the Japanese calendar; weeks start on Monday, across years too
   assert.equal(addMonths('2026-11', 3), '2027-02'); assert.equal(addMonths('2026-01', -1), '2025-12');
   assert.deepEqual(recentMonths('2027-01-05', 3), ['2026-11', '2026-12', '2027-01']);
   assert.throws(() => pastDay('2026-12-26', '2026-12-25'), PracticeError); assert.throws(() => pastDay('2026-02-30', '2026-12-25'), PracticeError);
+});
+
+test('the time a note was written is read on the Japanese clock, past midnight too', () => {
+  assert.deepEqual(writtenAt('2026-12-18T14:47:05.123Z'), { day: '2026-12-18', time: '23:47' });
+  assert.deepEqual(writtenAt('2026-12-31T15:03:00.000Z'), { day: '2027-01-01', time: '00:03' });
 });
 
 test('one sentence is enough, and sending it twice keeps one note', async () => {

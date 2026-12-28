@@ -41,6 +41,8 @@ const answerKeys: readonly string[] = monthQuestions.flatMap(question => questio
 
 /** The calendar date in Japan (UTC+9, no daylight saving). */
 export const japanToday = (now = new Date()) => new Date(now.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
+/** When a note was written, on the Japanese clock, to the minute. */
+export const writtenAt = (created: string) => { const at = new Date(created); return { day: japanToday(at), time: new Date(at.getTime() + 9 * 3_600_000).toISOString().slice(11, 16) }; };
 
 export function kind(value: unknown): Kind {
   if (!kinds.includes(value as Kind)) throw new PracticeError('请求格式无效。');

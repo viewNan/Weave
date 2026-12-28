@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { RotateCw } from 'lucide-react';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
 import { unreachable } from '../../../shared/network';
 import { japanToday, newestFirst, type Kind, type Moment, type MonthAnswers, type MonthRecord } from '../domain';
@@ -129,7 +130,7 @@ export default function Moments() {
     <nav className={s.nav} aria-label={t('闪光点')}>{pages.map(item => <button key={item.key} type="button" aria-current={page === item.key ? 'page' : undefined} onClick={() => go(item.key)}>
       <svg viewBox="0 0 24 24" width="24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{item.icon}</svg>{t(item.label)}</button>)}</nav>
     {page === 'write' ? <WritePage draft={draft} setDraft={setDraft} today={today} voice={voice} saving={saving} error={saveError} saved={!!saved} save={save} undo={undo} more={() => saved && look(saved.id)} />
-      : !data ? <p className={s.empty} role="status">{loadError ? <>{t(loadError)}<button type="button" className={s.link} onClick={() => void load()}>{t('重试')}</button></> : t('加载中…')}</p>
+      : !data ? <p className={s.empty} role="status">{loadError ? <>{t(loadError)}<button type="button" className={s.icon} aria-label={t('重试')} title={t('重试')} onClick={() => void load()}><RotateCw aria-hidden="true" /></button></> : t('加载中…')}</p>
       : page === 'town' ? <TownPage data={data} wide={wide} open={open} setOpen={setOpen} actions={actions} />
       : <ChangePage data={data} look={look} fill={setMonth} from={filled} />}
   </div>;

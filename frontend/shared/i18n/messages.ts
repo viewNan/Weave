@@ -64,6 +64,7 @@ export const messages: Readonly<Record<string, string>> = {
   "AI 帮忙记的": "written by AI",
   "改一改": "Edit",
   "复制": "Copy",
+  "记下的时间": "Written at",
   "删掉": "Delete",
   "删掉就找不回来了。": "This can’t be brought back.",
   "先留着": "Keep it",
