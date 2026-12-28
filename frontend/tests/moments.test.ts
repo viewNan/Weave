@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test from 'node:test';
 import { handleMcpRequest } from '../features/mcp/http.ts';
-import { addMonths, amountLabels, amountsFor, changedMind, followUpLabels, invites, japanToday, kindLabels, lookBackLabels, lookHints, monthAnswers, monthQuestions, newestFirst, pastDay, prompts, recentMonths, weekOf, writtenAt, type Moment } from '../features/moments/domain.ts';
+import { addMonths, amountLabels, amountsFor, changedMind, followUpLabels, invites, japanToday, kindLabels, lookBackLabels, lookHints, monthAnswers, monthQuestions, newestFirst, pastDay, prompts, recentMonths, weekOf, writtenTime, type Moment } from '../features/moments/domain.ts';
 import { exportMoments, noteText } from '../features/moments/export.ts';
 import { MomentService } from '../features/moments/service.ts';
 import { onlyRemoves, transcribeMoment } from '../features/moments/transcribe.ts';
@@ -38,15 +38,16 @@ test('days follow the Japanese calendar; weeks start on Monday, across years too
 });
 
 test('the time a note was written is read on the Japanese clock, past midnight too', () => {
-  assert.deepEqual(writtenAt('2026-12-18T14:47:05.123Z'), { day: '2026-12-18', time: '23:47' });
-  assert.deepEqual(writtenAt('2026-12-31T15:03:00.000Z'), { day: '2027-01-01', time: '00:03' });
+  assert.equal(writtenTime('2026-12-18T14:47:05.123Z'), '23:47'); assert.equal(writtenTime('2026-12-31T15:03:00.000Z'), '00:03');
 });
 
 test('one sentence is enough, and sending it twice keeps one note', async () => {
-  const { service } = make();
+  const { db, service } = make();
   const saved = await service.add({ id: 'a', text: ' 把椅子摆成了一圈。 ' });
   assert.deepEqual([saved.text, saved.kind, saved.happened_on, saved.source, saved.revision], ['把椅子摆成了一圈。', 'other', '2026-12-25', 'me', 0]);
-  await service.add({ id: 'a', text: '把椅子摆成了半圈。', kind: 'decision' });
+  // A repeat that arrives after midnight changes the words, not the day.
+  await new MomentService(db, () => new Date('2026-12-26T16:00:00Z')).add({ id: 'a', text: '把椅子摆成了半圈。', kind: 'decision', happened_on: '2026-01-01' });
+  assert.equal((await service.list()).moments[0].happened_on, '2026-12-25');
   const { moments, today } = await service.list();
   assert.equal(today, '2026-12-25'); assert.deepEqual(moments.map(value => [value.text, value.kind]), [['把椅子摆成了半圈。', 'decision']]);
   // Once a note was edited, a late repeat of the first request must not undo the edit.
@@ -72,7 +73,7 @@ test('opening up the kinds keeps every older note exactly as it was', () => {
 
 test('bad input is refused', async () => {
   const { service } = make();
-  for (const input of [{ text: 'x' }, { id: 'a', text: '  ' }, { id: 'a', text: 'x', kind: 'sad' }, { id: 'a', text: 'x', happened_on: '2026-12-26' }, { id: 'a', text: 'x'.repeat(10_001) }, { id: 'a', text: 'x', care: 3 }])
+  for (const input of [{ text: 'x' }, { id: 'a', text: '  ' }, { id: 'a', text: 'x', kind: 'sad' }, { id: 'a', text: 'x'.repeat(10_001) }, { id: 'a', text: 'x', care: 3 }])
     await assert.rejects(service.add(input), PracticeError, JSON.stringify(input).slice(0, 60));
   // The database takes any kind, so the service has to refuse unknown ones, in edits too.
   await service.add({ id: 'b', text: 'x' }); await assert.rejects(service.update({ id: 'b', revision: 0, kind: 'sad' }), PracticeError); await service.execute({ action: 'remove', id: 'b', revision: 0 });
@@ -196,7 +197,7 @@ test('speech problems are reported plainly and nothing said reaches the log', as
 
 test('an AI app can read and add notes through MCP, but not change or delete them', async () => {
   const db = new TestDatabase(), token = 'test-token-for-moments-'.repeat(3);
-  await new MomentService(db, clock).add({ id: 'mine', text: '海报改到第四版。', kind: 'rough', happened_on: '2026-11-28', hard: '字太多' });
+  await new MomentService(db, () => new Date('2026-11-28T03:00:00Z')).add({ id: 'mine', text: '海报改到第四版。', kind: 'rough', hard: '字太多' });
   await new MomentService(db, clock).saveMonth({ month: '2026-11', revision: null, answers: { held: 'forgot' } });
   const rpc = async (method: string, params?: unknown) => (await (await handleMcpRequest(new Request('https://weave.example/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }), { PUSH_SUBSCRIPTIONS_DB: db, WEAVE_MCP_TOKEN: token }))!.json() as any).result;
@@ -205,12 +206,12 @@ test('an AI app can read and add notes through MCP, but not change or delete the
   assert.deepEqual((await rpc('tools/list')).tools.map((tool: { name: string }) => tool.name).filter((name: string) => name.startsWith('moments')), ['moments_list', 'moments_add']);
 
   const added = (await call('moments_add', { text: '邻居送了薄荷。', kind: 'told', happened_on: '2026-12-01', id: 'mine', source: 'me' })).structuredContent.note;
-  assert.equal(added.written_by, 'ai'); assert.notEqual(added.id, 'mine'); assert.equal('care' in added, false);
+  assert.equal(added.written_by, 'ai'); assert.equal(added.happened_on, japanToday()); assert.notEqual(added.id, 'mine'); assert.equal('care' in added, false);
   const all = (await call('moments_list')).structuredContent;
   assert.deepEqual(all.notes.map((value: any) => [value.text, value.written_by]), [['邻居送了薄荷。', 'ai'], ['海报改到第四版。', 'owner']]);
   assert.deepEqual(all.months, [{ month: '2026-11', answers: { held: 'forgot' } }]);
   assert.equal((await call('moments_list', { search: '字太多' })).structuredContent.total, 1);
-  assert.equal((await call('moments_list', { from: '2026-12-01', to: '2026-12-31' })).structuredContent.total, 1);
+  assert.equal((await call('moments_list', { from: '2026-11-01', to: '2026-11-30' })).structuredContent.total, 1);
   assert.equal((await call('moments_list', { limit: 1, offset: 1 })).structuredContent.notes[0].text, '海报改到第四版。');
   assert.equal((await call('moments_add', { text: '为什么傍晚的影子是蓝的？', kind: 'curious' })).structuredContent.note.kind, 'curious');
   assert.deepEqual((await call('moments_list', { kind: 'curious' })).structuredContent.notes.map((value: any) => value.text), ['为什么傍晚的影子是蓝的？']);

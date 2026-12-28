@@ -79,7 +79,7 @@ Weave 提供基于 **Streamable HTTP（无状态 JSON-RPC 2.0）** 的 MCP Serve
 | `practice_save_template` | 保存练习模板 | `template_id?`, `name?`, `codes?`, `archived?` | 创建自定义编号列表模板，或重命名/归档已有模板。 |
 | `practice_update_attempt` | 修改练习记录 | `question` (必填), `attempt_id` (必填), `rating?`, `note?`, `hidden?` | 修改历史练习的评级/备注，或隐藏/恢复该条记录。 |
 | `practice_set_goal` | 设置每日目标 | `goal` (整数 1–500, 必填) | 设置每日练习目标题数。 |
-| `moments_add` | 记一条闪光点 | `text` (必填, ≤10000 字), `kind?`, `happened_on?` (默认日本时间今天), `context?`, `hard?`, `did?`, `later?`, `care?` | 用用户自己的话新增一条，页面上会标明由 AI 记录。只在用户要求时调用，用户没说的内容不要填。 |
+| `moments_add` | 记一条闪光点 | `text` (必填, ≤10000 字), `kind?`, `context?`, `hard?`, `did?`, `later?`, `care?` | 用用户自己的话新增一条，页面上会标明由 AI 记录。只在用户要求时调用，用户没说的内容不要填。 |
 
 ---
 

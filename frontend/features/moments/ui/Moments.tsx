@@ -18,13 +18,13 @@ export class SaveError extends Error {
   constructor(message: string, status: number) { super(message); this.status = status; }
 }
 /** `look_again` keeps the look-back so far next to the new one. */
-type Fields = Partial<Omit<Moment, 'id' | 'revision' | 'source' | 'created_at' | 'updated_at' | 'look_back_on' | 'look_back_past'>> & { look_again?: boolean };
+type Fields = Partial<Omit<Moment, 'id' | 'revision' | 'source' | 'happened_on' | 'created_at' | 'updated_at' | 'look_back_on' | 'look_back_past'>> & { look_again?: boolean };
 export type Actions = { update(moment: Moment, fields: Fields): Promise<void>; remove(moment: Moment): Promise<void> };
 /** What is being written. `other` holds the version of a spoken note that is not on screen, with its own edits. */
-export type Draft = { id: string; text: string; kind: Kind | ''; day: string; other?: string; showing?: 'clean' | 'raw' };
+export type Draft = { id: string; text: string; kind: Kind | ''; other?: string; showing?: 'clean' | 'raw' };
 
 const url = '/api/internal/moments', draftKey = 'weave-moments-draft';
-const emptyDraft = (): Draft => ({ id: crypto.randomUUID(), text: '', kind: '', day: '' });
+const emptyDraft = (): Draft => ({ id: crypto.randomUUID(), text: '', kind: '' });
 function readDraft(): Draft {
   try {
     const saved = JSON.parse(sessionStorage.getItem(draftKey) ?? 'null');
@@ -51,7 +51,7 @@ export default function Moments() {
   const { t } = useLanguage();
   const [page, setPage] = useState<Page | null>(null), [wide, setWide] = useState(false);
   const [data, setData] = useState<Data | null>(null), [loadError, setLoadError] = useState('');
-  const [draft, setDraft] = useState<Draft>({ id: '', text: '', kind: '', day: '' });
+  const [draft, setDraft] = useState<Draft>({ id: '', text: '', kind: '' });
   const [saved, setSaved] = useState<Moment | null>(null), [saving, setSaving] = useState(false), [saveError, setSaveError] = useState('');
   const [open, setOpen] = useState(''), [month, setMonth] = useState(''), [filled, setFilled] = useState('');
   const root = useRef<HTMLDivElement>(null), unsaved = useRef<Record<string, Unsaved>>({});
@@ -97,7 +97,7 @@ export default function Moments() {
     if (saving || !draft.text.trim()) return;
     setSaving(true); setSaveError('');
     try {
-      const { moment } = await call({ action: 'add', id: draft.id, text: draft.text, kind: draft.kind || 'other', ...(draft.day ? { happened_on: draft.day } : {}) });
+      const { moment } = await call({ action: 'add', id: draft.id, text: draft.text, kind: draft.kind || 'other' });
       put(moment); setSaved(moment); setDraft(emptyDraft());
       if (!data) void load();
     } catch (failure) {
@@ -111,7 +111,7 @@ export default function Moments() {
     try {
       await call({ action: 'remove', id: saved.id, revision: saved.revision });
       drop(saved.id); setSaved(null);
-      setDraft({ ...emptyDraft(), text: saved.text, kind: saved.kind === 'other' ? '' : saved.kind, day: saved.happened_on === today ? '' : saved.happened_on });
+      setDraft({ ...emptyDraft(), text: saved.text, kind: saved.kind === 'other' ? '' : saved.kind });
     } catch (failure) { setSaveError(message(failure)); } finally { setSaving(false); }
   }
   /** After a conflict the latest version is loaded, while the form keeps what was typed. */

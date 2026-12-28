@@ -10,18 +10,10 @@ import type { Draft } from './Moments';
 import type { useVoice } from './useVoice';
 import s from './moments.module.css';
 
-export function DayInput({ day, today, onChange }: { day: string; today: string; onChange: (day: string) => void }) {
-  const { language, t } = useLanguage();
-  // The native picker covers the words; browsers that only open it from its own icon get showPicker().
-  return <label className={s.date}><span>{day === today ? t('今天') : dayLabel(day, today, language)}</span>
-    <input type="date" aria-label={t('哪天的事')} value={day} max={today} required onChange={event => { if (event.target.value && event.target.value <= today) onChange(event.target.value); }}
-      onClick={event => { try { event.currentTarget.showPicker(); } catch { /* The browser opens it itself. */ } }} /></label>;
-}
-
 type Props = { draft: Draft; setDraft: React.Dispatch<React.SetStateAction<Draft>>; today: string; voice: ReturnType<typeof useVoice>; saving: boolean; error: string; saved: boolean; save: () => void; undo: () => void; more: () => void };
 /** One screen for writing, nothing to look at. */
 export default function WritePage({ draft, setDraft, today, voice, saving, error, saved, save, undo, more }: Props) {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const [prompt, setPrompt] = useState(-1), [uncopied, setUncopied] = useState(false);
   const asking = prompt >= 0;
   const flip = () => setDraft(value => ({ ...value, text: value.other ?? value.text, other: value.text, showing: value.showing === 'raw' ? 'clean' : 'raw' }));
@@ -37,7 +29,7 @@ export default function WritePage({ draft, setDraft, today, voice, saving, error
         <b>{t(voice.state === 'hearing' ? '在听' : '正在转成文字…')}</b>
         {voice.state === 'hearing' && <button type="button" aria-label={t('说完了')} title={t('说完了')} onClick={voice.stop}><Square fill="currentColor" aria-hidden="true" /></button>}
       </div> : <div className={s.act}>
-        <DayInput day={draft.day || today} today={today} onChange={day => setDraft(value => ({ ...value, day: day === today ? '' : day }))} />
+        <span className={s.date}>{dayLabel(today, today, language)}</span>
         {draft.text.trim() && <CopyButton text={draft.text} done={ok => setUncopied(!ok)} />}
         <button type="button" className={s.mic} aria-label={t('用说的')} disabled={voice.state === 'starting'} onClick={() => void voice.start()}><svg viewBox="0 0 20 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><rect x="6.5" y="1.5" width="7" height="13" rx="3.5" /><path d="M2.5 11.5a7.5 7.5 0 0 0 15 0M10 19v3.5" /></svg></button>
         <button type="button" className={`${s.save} ${s.go}`} aria-label={t('记下')} title={t('记下')} disabled={saving || !draft.text.trim()} onClick={() => { setPrompt(-1); save(); }}><ArrowUp aria-hidden="true" /></button>

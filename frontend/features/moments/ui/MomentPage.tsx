@@ -1,24 +1,23 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronLeft, Clock, Ellipsis, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, Ellipsis, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { followUpLabels, followUps, invites, isLong, japanToday, kindLabels, kinds, lookBackLabels, lookBacks, lookHints, writtenAt, type FollowUp, type LookBack, type Moment } from '../domain';
+import { followUpLabels, followUps, invites, isLong, japanToday, kindLabels, kinds, lookBackLabels, lookBacks, lookHints, writtenTime, type FollowUp, type LookBack, type Moment } from '../domain';
 import { noteText } from '../export';
 import { Sign } from './art';
 import CopyButton, { copyFailed } from './CopyButton';
 import { dayLabel } from './dates';
 import type { Actions } from './Moments';
-import { DayInput } from './WritePage';
 import s from './moments.module.css';
 
-type Edit = Pick<Moment, 'text' | 'kind' | 'happened_on' | FollowUp>;
+type Edit = Pick<Moment, 'text' | 'kind' | FollowUp>;
 /** Words not saved yet. The page above keeps them, so going back does not lose them. */
 export type Unsaved = { edit: { base: Moment; value: Edit } | null; answering: { key: FollowUp; text: string } | null; look: { base: string; text: string } | null };
 type Props = { moment: Moment; today: string; unsaved?: Unsaved; keep: (unsaved: Unsaved) => void; close: () => void; actions: Actions };
 
 /** One note on its own page, over the list, which stays where it was. */
 export default function MomentPage({ moment, today, unsaved, keep, close, actions }: Props) {
-  const { language, t } = useLanguage(), written = writtenAt(moment.created_at);
+  const { language, t } = useLanguage();
   const ref = useRef<HTMLDialogElement>(null);
   // `base` is what the form started from: only fields changed since then are sent.
   const [edit, setEdit] = useState(unsaved?.edit ?? null), [answering, setAnswering] = useState(unsaved?.answering ?? null), [look, setLook] = useState(unsaved?.look ?? null);
@@ -34,7 +33,7 @@ export default function MomentPage({ moment, today, unsaved, keep, close, action
   }
   function saveEdit() {
     if (!edit) return;
-    const fields = Object.fromEntries((['text', 'kind', 'happened_on', ...followUps] as const).filter(key => edit.value[key] !== edit.base[key]).map(key => [key, edit.value[key]]));
+    const fields = Object.fromEntries((['text', 'kind', ...followUps] as const).filter(key => edit.value[key] !== edit.base[key]).map(key => [key, edit.value[key]]));
     if (Object.keys(fields).length) void run(() => actions.update(moment, fields), () => setEdit(null)); else setEdit(null);
   }
   const change = (fields: Partial<Edit>) => setEdit(value => value && { ...value, value: { ...value.value, ...fields } });
@@ -49,7 +48,7 @@ export default function MomentPage({ moment, today, unsaved, keep, close, action
       {newer(moment.text, base.text)}
       <div className={s.tags} role="group" aria-label={t('是哪种事，可以不选')}>{kinds.map(kind => <button key={kind} type="button" aria-pressed={value.kind === kind} onClick={() => change({ kind })}><Sign kind={kind} size={30} />{t(kindLabels[kind])}</button>)}</div>
       {followUps.filter(key => base[key] || moment[key]).map(key => <label key={key} className={s.field}><span>{t(followUpLabels[key])}</span><textarea className={s.fix} rows={2} maxLength={5000} value={value[key]} onChange={event => change({ [key]: event.target.value })} />{newer(moment[key], base[key])}</label>)}
-      <div className={s.act}><DayInput day={value.happened_on} today={today} onChange={happened_on => change({ happened_on })} />{icon('不改了', <X aria-hidden="true" />, () => { setError(''); setEdit(null); })}{confirm('改好了', !value.text.trim(), saveEdit)}</div>
+      <div className={s.act}>{icon('不改了', <X aria-hidden="true" />, () => { setError(''); setEdit(null); })}{confirm('改好了', !value.text.trim(), saveEdit)}</div>
     </>;
   }
 
@@ -63,9 +62,7 @@ export default function MomentPage({ moment, today, unsaved, keep, close, action
     void run(() => actions.update(moment, { look_back: value, look_again }), () => { setAgain(false); if (look_again) setLook(null); });
   }
   const reading = () => <>
-    <p className={`${s.small} ${s.meta}`}><span>{dayLabel(moment.happened_on, today, language)}{t('，')}{t(kindLabels[moment.kind])}{moment.source === 'ai' && `${t('，')}${t('AI 帮忙记的')}`}</span>
-      {/* The day is repeated only when the note was written on another one. */}
-      <time dateTime={moment.created_at} title={t('记下的时间')}><Clock role="img" aria-label={t('记下的时间')} />{written.day !== moment.happened_on && `${dayLabel(written.day, today, language)} `}{written.time}</time></p>
+    <p className={s.small}>{dayLabel(moment.happened_on, today, language)} {writtenTime(moment.created_at)} · {t(kindLabels[moment.kind])}{moment.source === 'ai' && ` · ${t('AI 帮忙记的')}`}</p>
     <p className={s.say} data-long={isLong(moment.text)}>{moment.text}</p>
     <dl>{followUps.filter(key => moment[key]).map(key => <div key={key}><dt>{t(followUpLabels[key])}</dt><dd className={key === 'care' ? s.care : undefined}>{moment[key]}</dd></div>)}</dl>
     {answering && <><label className={s.field}><span>{t(followUpLabels[answering.key])}</span><textarea className={s.fix} rows={3} maxLength={5000} autoFocus placeholder={t(invites[answering.key][1])} value={answering.text} onChange={event => setAnswering({ ...answering, text: event.target.value })} /></label>

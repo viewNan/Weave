@@ -26,6 +26,7 @@ export const prompts = ['最近有什么事，跟你想的不一样？', '最近
 /** An earlier look-back; `on` is empty when the day was not kept. */
 export type PastLook = { answer: LookBack; note: string; on: string };
 export type Moment = Record<FollowUp, string> & {
+  /** `happened_on` is the day the note was written, in Japan; nothing sets another one. */
   id: string; text: string; kind: Kind; happened_on: string; source: 'me' | 'ai';
   look_back: LookBack; look_back_note: string; look_back_on: string; look_back_past: PastLook[];
   revision: number; created_at: string; updated_at: string;
@@ -55,8 +56,8 @@ const answerKeys: readonly string[] = monthQuestions.flatMap(question => questio
 
 /** The calendar date in Japan (UTC+9, no daylight saving). */
 export const japanToday = (now = new Date()) => new Date(now.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
-/** When a note was written, on the Japanese clock, to the minute. */
-export const writtenAt = (created: string) => { const at = new Date(created); return { day: japanToday(at), time: new Date(at.getTime() + 9 * 3_600_000).toISOString().slice(11, 16) }; };
+/** The time a note was written, on the Japanese clock, to the minute. */
+export const writtenTime = (created: string) => new Date(Date.parse(created) + 9 * 3_600_000).toISOString().slice(11, 16);
 
 export function kind(value: unknown): Kind {
   if (!kinds.includes(value as Kind)) throw new PracticeError('请求格式无效。');

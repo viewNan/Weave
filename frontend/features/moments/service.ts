@@ -1,6 +1,6 @@
 import { identifier, PracticeError, revision } from '../practice/domain.ts';
 import type { PracticeDatabase } from '../practice/service.ts';
-import { answerText, followUps, japanToday, kind, lookBack, momentText, monthAnswers, newestFirst, pastDay, pastMonth, type Moment, type MonthRecord } from './domain.ts';
+import { answerText, followUps, japanToday, kind, lookBack, momentText, monthAnswers, newestFirst, pastMonth, type Moment, type MonthRecord } from './domain.ts';
 
 type Input = Record<string, unknown>;
 type Row = Omit<Moment, 'look_back_past'> & { look_back_past: string };
@@ -27,11 +27,11 @@ export class MomentService {
 
   /** The page picks the id, so sending the same note again after a lost connection updates it instead of adding a copy. */
   async add(input: Input, source: Moment['source'] = 'me'): Promise<Moment> {
-    const id = identifier(input.id), now = this.clock().toISOString(), today = this.today();
-    const values = [momentText(input.text), kind(input.kind ?? 'other'), input.happened_on === undefined ? today : pastDay(input.happened_on, today),
+    const id = identifier(input.id), at = this.clock(), now = at.toISOString();
+    const values = [momentText(input.text), kind(input.kind ?? 'other'), japanToday(at),
       ...followUps.map(key => answerText(input[key] ?? ''))];
     const saved = await this.sql(`INSERT INTO moments (id,text,kind,happened_on,${followUps.join(',')},source,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-      ON CONFLICT(id) DO UPDATE SET text=excluded.text,kind=excluded.kind,happened_on=excluded.happened_on,updated_at=excluded.updated_at
+      ON CONFLICT(id) DO UPDATE SET text=excluded.text,kind=excluded.kind,updated_at=excluded.updated_at
       WHERE moments.revision=0`, id, ...values, source, now, now).run();
     if (!saved.meta.changes) throw conflict();
     return this.find(id);
@@ -42,7 +42,6 @@ export class MomentService {
     const id = identifier(input.id), expected = revision(input.revision), changes: Record<string, string> = {};
     if (input.text !== undefined) changes.text = momentText(input.text);
     if (input.kind !== undefined) changes.kind = kind(input.kind);
-    if (input.happened_on !== undefined) changes.happened_on = pastDay(input.happened_on, this.today());
     if (input.look_back !== undefined) { changes.look_back = lookBack(input.look_back); changes.look_back_on = changes.look_back && this.today(); }
     if (input.look_back_note !== undefined) changes.look_back_note = answerText(input.look_back_note);
     // Looking again keeps the look-back so far. It is read here, and the revision check below refuses the write if it changed since.

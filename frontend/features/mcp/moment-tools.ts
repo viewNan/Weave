@@ -38,9 +38,8 @@ export const momentTools: Tool[] = [
   },
   {
     name: 'moments_add', title: '记一条闪光点', annotations: write,
-    description: 'Adds one note in the owner\'s own words. The page marks it as written by AI. Leave out every field the owner did not talk about.',
+    description: 'Adds one note in the owner\'s own words. The page marks it as written by AI. Leave out every field the owner did not talk about. A note always carries the day it is added; when it is about another day, say so in the text.',
     inputSchema: schema({ text: str('What happened, in the owner\'s words. One sentence is enough.', { maxLength: 10000 }), kind: str(`${kindHelp}. Leave out when unclear.`, { enum: kinds }),
-      happened_on: str('YYYY-MM-DD, today or earlier. Leave out for today in Japan.', day),
       context: str('What the situation was.'), hard: str('What made it hard.'), did: str('What the owner did.'), later: str('What happened afterwards.'), care: str('What mattered most to the owner at the time.') }, ['text']),
     async run(service, args) {
       return { note: shown(await new MomentService(service.db, service.clock).add({ ...args, id: crypto.randomUUID() }, 'ai')) };
