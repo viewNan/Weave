@@ -5,6 +5,9 @@ export type ExportRange = 'month' | 'half' | 'all';
 /** First day covered by a range; empty means everything. */
 export const rangeStart = (range: ExportRange, today: string) => range === 'all' ? '' : `${range === 'month' ? today.slice(0, 7) : addMonths(today.slice(0, 7), -5)}-01`;
 
+/** One note to paste elsewhere: the words, then any answers under their questions. */
+export const noteText = (moment: Moment, t: Translate) => [moment.text, ...followUps.filter(key => moment[key]).map(key => `${t(followUpLabels[key])}\n${moment[key]}`)].join('\n\n');
+
 /** Notes and monthly look-backs as Markdown, newest first, in the interface language. Only the owner's words and choices: no totals. */
 export function exportMoments(moments: Moment[], months: MonthRecord[], range: ExportRange, today: string, t: Translate) {
   const start = rangeStart(range, today), lines = [`# ${t('闪光点')}`, ''];

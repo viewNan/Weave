@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test from 'node:test';
 import { handleMcpRequest } from '../features/mcp/http.ts';
 import { addMonths, amountLabels, amountsFor, followUpLabels, japanToday, kindLabels, lookBackLabels, monthAnswers, monthQuestions, newestFirst, pastDay, prompts, recentMonths, weekOf, type Moment } from '../features/moments/domain.ts';
-import { exportMoments } from '../features/moments/export.ts';
+import { exportMoments, noteText } from '../features/moments/export.ts';
 import { MomentService } from '../features/moments/service.ts';
 import { onlyRemoves, transcribeMoment } from '../features/moments/transcribe.ts';
 import { PracticeError } from '../features/practice/domain.ts';
@@ -114,6 +114,13 @@ test('export follows the chosen range and language, and leaves unanswered things
   assert.doesNotMatch(exportMoments(notes, months, 'month', '2026-12-25', t), /借了六把椅子/u);
   for (const language of ['ja', 'en'] as const) assert.doesNotMatch(exportMoments([note({ text: 'x', kind: 'decision' })], months, 'all', '2026-12-25', (message, ...values) => translate(language, message, ...values)), /现在回头看|每月回想|闪光点/u);
   assert.deepEqual([note({ id: 'a', created_at: '1' }), note({ id: 'b', created_at: '2' }), note({ id: 'c', happened_on: '2026-12-26' })].sort(newestFirst).map(value => value.id), ['c', 'b', 'a']);
+});
+
+test('copying one note takes its words and only the answers that were written', () => {
+  const plain = { text: '第一行\n第二行', context: '', hard: '', did: '', later: '', care: '' } as Moment;
+  const zh = (message: string) => message;
+  assert.equal(noteText(plain, zh), '第一行\n第二行');
+  assert.equal(noteText({ ...plain, care: '不想拖', hard: '没时间' }, zh), '第一行\n第二行\n\n难在哪儿？\n没时间\n\n你当时最在意什么？\n不想拖');
 });
 
 test('tidying speech may only take words out', () => {

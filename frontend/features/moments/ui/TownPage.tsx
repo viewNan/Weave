@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Download } from 'lucide-react';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
 import { kindLabels, kinds, weekOf, type Kind, type Moment } from '../domain';
 import { kindColors, Town, type House } from './art';
@@ -32,7 +33,7 @@ export default function TownPage({ data: { today, moments, months }, wide, open,
   return <div className={s.town}>
     <div className={s.scene}>
       <Town houses={houses} pick={period} wide={wide} onPick={key => choose(() => setPeriod(period === key ? '' : key))} />
-      <button type="button" className={s.export} onClick={() => setExporting(true)}>{t('导出')}</button>
+      <button type="button" className={`${s.icon} ${s.export}`} aria-label={t('导出')} title={t('导出')} onClick={() => setExporting(true)}><Download aria-hidden="true" /></button>
       <div className={s.by} role="group" aria-label={t('一栋房子代表多久')}>{(['week', 'month'] as const).map(value => <button key={value} type="button" aria-pressed={by === value} onClick={() => choose(() => { setBy(value); setPeriod(''); })}>{t(value === 'week' ? '按周' : '按月')}</button>)}</div>
     </div>
     <div className={s.picks}>

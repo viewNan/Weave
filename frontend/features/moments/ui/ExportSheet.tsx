@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
 import { exportMoments, type ExportRange } from '../export';
 import type { Data } from './Moments';
@@ -19,7 +20,7 @@ export default function ExportSheet({ data, close }: { data: Data; close: () => 
   }
   async function copy() { try { await navigator.clipboard.writeText(text); setNote('已复制。'); } catch { setNote('没复制上，可以存成文件。'); } }
   return <dialog ref={ref} className={s.sheet} aria-label={t('导出')} onCancel={event => { event.preventDefault(); close(); }} onClick={event => { if (event.target === event.currentTarget) close(); }}><div>
-    <header><h2>{t('导出')}</h2><button type="button" className={s.plain} onClick={close}>{t('关闭')}</button></header>
+    <header><h2>{t('导出')}</h2><button type="button" className={s.icon} aria-label={t('关闭')} title={t('关闭')} onClick={close}><X aria-hidden="true" /></button></header>
     <div className={s.tags} role="group" aria-label={t('导出哪段时间')}>{ranges.map(item => <button key={item.key} type="button" aria-pressed={range === item.key} onClick={() => { setRange(item.key); setNote(''); }}>{t(item.label)}</button>)}</div>
     <pre tabIndex={0}>{text}</pre>
     <div className={s.two}><button type="button" onClick={download}>{t('存成文件')}</button><button type="button" className={s.save} onClick={() => void copy()}>{t('复制全文')}</button></div>
