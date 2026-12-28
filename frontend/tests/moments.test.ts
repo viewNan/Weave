@@ -21,7 +21,7 @@ class SqlStatement implements Statement {
 }
 class TestDatabase implements PracticeDatabase {
   raw = new DatabaseSync(':memory:');
-  constructor() { for (const name of ['0023_mcp_oauth', '0027_moments']) this.raw.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8')); }
+  constructor() { for (const name of ['0023_mcp_oauth', '0027_moments', '0028_moments_open_kinds']) this.raw.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8')); }
   prepare(sql: string) { return new SqlStatement(this.raw, sql); }
   batch(statements: Statement[]) { return Promise.all(statements.map(statement => statement.run())); }
 }
@@ -50,10 +50,25 @@ test('one sentence is enough, and sending it twice keeps one note', async () => 
   assert.equal((await service.list()).moments[0].text, '把椅子摆成了半圈。');
 });
 
+test('opening up the kinds keeps every older note exactly as it was', () => {
+  const raw = new DatabaseSync(':memory:'), migrate = (name: string) => raw.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8'));
+  migrate('0027_moments');
+  const insert = (id: string, kind: string) => raw.prepare(`INSERT INTO moments (id, text, kind, happened_on, context, hard, did, later, care, look_back, source, revision, created_at, updated_at)
+    VALUES (?, '搬了三次桌子。', ?, '2026-12-01', '1', '2', '3', '4', '5', 'same', 'ai', 7, '2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z')`).run(id, kind);
+  for (const kind of ['rough', 'decision', 'surprise', 'told', 'other']) insert(kind, kind);
+  assert.throws(() => insert('new', 'curious'), /CHECK/u);
+  const rows = () => raw.prepare('SELECT * FROM moments ORDER BY id').all(), before = rows();
+  migrate('0028_moments_open_kinds');
+  assert.deepEqual(rows(), before);
+  insert('new', 'curious'); assert.equal(rows().length, 6);
+});
+
 test('bad input is refused', async () => {
   const { service } = make();
   for (const input of [{ text: 'x' }, { id: 'a', text: '  ' }, { id: 'a', text: 'x', kind: 'sad' }, { id: 'a', text: 'x', happened_on: '2026-12-26' }, { id: 'a', text: 'x'.repeat(10_001) }, { id: 'a', text: 'x', care: 3 }])
     await assert.rejects(service.add(input), PracticeError, JSON.stringify(input).slice(0, 60));
+  // The database takes any kind, so the service has to refuse unknown ones, in edits too.
+  await service.add({ id: 'b', text: 'x' }); await assert.rejects(service.update({ id: 'b', revision: 0, kind: 'sad' }), PracticeError); await service.execute({ action: 'remove', id: 'b', revision: 0 });
   await assert.rejects(service.execute({ action: 'clear' }), PracticeError);
   assert.equal((await service.list()).moments.length, 0);
 });
@@ -157,6 +172,8 @@ test('an AI app can read and add notes through MCP, but not change or delete the
   assert.equal((await call('moments_list', { search: '字太多' })).structuredContent.total, 1);
   assert.equal((await call('moments_list', { from: '2026-12-01', to: '2026-12-31' })).structuredContent.total, 1);
   assert.equal((await call('moments_list', { limit: 1, offset: 1 })).structuredContent.notes[0].text, '海报改到第四版。');
+  assert.equal((await call('moments_add', { text: '为什么傍晚的影子是蓝的？', kind: 'curious' })).structuredContent.note.kind, 'curious');
+  assert.deepEqual((await call('moments_list', { kind: 'curious' })).structuredContent.notes.map((value: any) => value.text), ['为什么傍晚的影子是蓝的？']);
   assert.equal((await call('moments_list', { limit: 0 })).isError, true);
   assert.equal((await call('moments_add', { text: '' })).isError, true);
   // The log of AI calls holds the tool name only.

@@ -58,7 +58,7 @@ Weave 提供基于 **Streamable HTTP（无状态 JSON-RPC 2.0）** 的 MCP Serve
 | `practice_find_codes` | 按编号找题 | `codes` (必填，每行一个编号) | 按粘贴顺序解析编号列表，分别返回可见题、已归档题与未匹配编号。 |
 | `practice_import_history` | 导入记录 | `import_id?` | 不传列出历史导入；传入 `import_id` 返回该次导入的新增与前后变更明细。 |
 | `practice_export` | 导出题库 | `set_ids?: string[]` | 导出指定题库（默认全部）的完整 Markdown（含参考稿、练习记录及已归档内容）。 |
-| `moments_list` | 查看闪光点 | `from?`, `to?` (`YYYY-MM-DD`), `kind?` (`rough`\|`decision`\|`surprise`\|`told`\|`other`), `search?`, `limit?` (1–300, 默认 100), `offset?` | 按日期倒序返回私人记录和每月回想。没填的内容不会返回；`forgot`（想不起来）和 `absent`（这个月没遇到）都不等于“没有”。 |
+| `moments_list` | 查看闪光点 | `from?`, `to?` (`YYYY-MM-DD`), `kind?` (`rough`\|`decision`\|`surprise`\|`told`\|`curious`\|`other`), `search?`, `limit?` (1–300, 默认 100), `offset?` | 按日期倒序返回私人记录和每月回想。没填的内容不会返回；`forgot`（想不起来）和 `absent`（这个月没遇到）都不等于“没有”。 |
 
 ### 3.2 写入工具（`destructiveHint: false`）
 
