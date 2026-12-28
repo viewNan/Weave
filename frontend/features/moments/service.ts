@@ -3,6 +3,8 @@ import type { PracticeDatabase } from '../practice/service.ts';
 import { answerText, followUps, japanToday, kind, lookBack, momentText, monthAnswers, newestFirst, pastDay, pastMonth, type Moment, type MonthRecord } from './domain.ts';
 
 type Input = Record<string, unknown>;
+type Row = Omit<Moment, 'look_back_past'> & { look_back_past: string };
+const fromRow = (row: Row): Moment => ({ ...row, look_back_past: JSON.parse(row.look_back_past) });
 const conflict = () => new PracticeError('这里刚在别处改过，已经换成最新的。你写的还在。', 409);
 
 export class MomentService {
@@ -13,14 +15,14 @@ export class MomentService {
   private today() { return japanToday(this.clock()); }
 
   async list(): Promise<{ today: string; moments: Moment[]; months: MonthRecord[] }> {
-    const moments = (await this.sql('SELECT * FROM moments').all<Moment>()).results.sort(newestFirst);
+    const moments = (await this.sql('SELECT * FROM moments').all<Row>()).results.map(fromRow).sort(newestFirst);
     const months = (await this.sql('SELECT month,answers,revision FROM moment_months ORDER BY month').all<{ month: string; answers: string; revision: number }>()).results;
     return { today: this.today(), moments, months: months.map(row => ({ ...row, answers: JSON.parse(row.answers) })) };
   }
   private async find(id: string) {
-    const moment = await this.sql('SELECT * FROM moments WHERE id=?', id).first<Moment>();
-    if (!moment) throw new PracticeError('这一条已经不在了。', 404);
-    return moment;
+    const row = await this.sql('SELECT * FROM moments WHERE id=?', id).first<Row>();
+    if (!row) throw new PracticeError('这一条已经不在了。', 404);
+    return fromRow(row);
   }
 
   /** The page picks the id, so sending the same note again after a lost connection updates it instead of adding a copy. */
@@ -41,7 +43,13 @@ export class MomentService {
     if (input.text !== undefined) changes.text = momentText(input.text);
     if (input.kind !== undefined) changes.kind = kind(input.kind);
     if (input.happened_on !== undefined) changes.happened_on = pastDay(input.happened_on, this.today());
-    if (input.look_back !== undefined) changes.look_back = lookBack(input.look_back);
+    if (input.look_back !== undefined) { changes.look_back = lookBack(input.look_back); changes.look_back_on = changes.look_back && this.today(); }
+    if (input.look_back_note !== undefined) changes.look_back_note = answerText(input.look_back_note);
+    // Looking again keeps the look-back so far. It is read here, and the revision check below refuses the write if it changed since.
+    if (input.look_again === true && changes.look_back) {
+      const { look_back: answer, look_back_note: note, look_back_on: on, look_back_past: past } = await this.find(id);
+      if (answer) { changes.look_back_past = JSON.stringify([...past, { answer, note, on }]); changes.look_back_note ??= ''; }
+    }
     for (const key of followUps) if (input[key] !== undefined) changes[key] = answerText(input[key]);
     const keys = Object.keys(changes);
     if (!keys.length) throw new PracticeError('请求格式无效。');

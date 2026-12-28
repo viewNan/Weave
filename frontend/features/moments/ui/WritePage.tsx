@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { ArrowUp, RefreshCw, RotateCw, Square, Undo2, X } from 'lucide-react';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { kindLabels, kinds, prompts } from '../domain';
+import { isLong, kindLabels, kinds, prompts } from '../domain';
 import { Sign } from './art';
 import CopyButton, { copyFailed } from './CopyButton';
 import { dayLabel } from './dates';
@@ -28,7 +28,7 @@ export default function WritePage({ draft, setDraft, today, voice, saving, error
   return <div className={s.write}>
     <h2>{t(asking ? prompts[prompt] : '有什么想记的？')}</h2>
     <div className={s.pad}>
-      <textarea aria-label={t('记一句')} placeholder={t('一句也行。')} value={draft.text} maxLength={10_000} onChange={event => setDraft(value => ({ ...value, text: event.target.value }))} />
+      <textarea data-long={isLong(draft.text)} aria-label={t('记一句')} placeholder={t('一句也行。')} value={draft.text} maxLength={10_000} onChange={event => setDraft(value => ({ ...value, text: event.target.value }))} />
       {draft.showing && draft.text && <p className={s.tidy}>{t(draft.showing === 'clean' ? '去掉了几个“嗯”“那个”，可以直接改。' : '这是没整理过的原话。')}<button type="button" className={s.link} onClick={flip}>{t(draft.showing === 'clean' ? '看原话' : '用整理过的')}</button></p>}
       {(error || voice.error) && <p className={s.error} role="alert">{t(error || voice.error)}{!error && voice.retry && <button type="button" className={s.icon} aria-label={t('再试一次')} title={t('再试一次')} onClick={voice.retry}><RotateCw aria-hidden="true" /></button>}</p>}
       {uncopied && draft.text && <p className={s.error} role="alert">{t(copyFailed)}</p>}

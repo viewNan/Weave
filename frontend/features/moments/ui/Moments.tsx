@@ -5,6 +5,7 @@ import { useLanguage } from '../../../shared/i18n/LanguageProvider';
 import { unreachable } from '../../../shared/network';
 import { japanToday, newestFirst, type Kind, type Moment, type MonthAnswers, type MonthRecord } from '../domain';
 import ChangePage from './ChangePage';
+import MomentPage, { type Unsaved } from './MomentPage';
 import MonthForm from './MonthForm';
 import TownPage from './TownPage';
 import WritePage from './WritePage';
@@ -16,7 +17,8 @@ export class SaveError extends Error {
   status: number;
   constructor(message: string, status: number) { super(message); this.status = status; }
 }
-type Fields = Partial<Omit<Moment, 'id' | 'revision' | 'source' | 'created_at' | 'updated_at'>>;
+/** `look_again` keeps the look-back so far next to the new one. */
+type Fields = Partial<Omit<Moment, 'id' | 'revision' | 'source' | 'created_at' | 'updated_at' | 'look_back_on' | 'look_back_past'>> & { look_again?: boolean };
 export type Actions = { update(moment: Moment, fields: Fields): Promise<void>; remove(moment: Moment): Promise<void> };
 /** What is being written. `other` holds the version of a spoken note that is not on screen, with its own edits. */
 export type Draft = { id: string; text: string; kind: Kind | ''; day: string; other?: string; showing?: 'clean' | 'raw' };
@@ -52,7 +54,7 @@ export default function Moments() {
   const [draft, setDraft] = useState<Draft>({ id: '', text: '', kind: '', day: '' });
   const [saved, setSaved] = useState<Moment | null>(null), [saving, setSaving] = useState(false), [saveError, setSaveError] = useState('');
   const [open, setOpen] = useState(''), [month, setMonth] = useState(''), [filled, setFilled] = useState('');
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null), unsaved = useRef<Record<string, Unsaved>>({});
   const today = data?.today ?? japanToday();
 
   const voice = useVoice(({ raw, clean }) => setDraft(value => {
@@ -71,13 +73,21 @@ export default function Moments() {
     setDraft(readDraft()); setPage(media.matches ? 'town' : 'write'); void load();
     return () => media.removeEventListener('change', resize);
   }, []);
+  // An opened note is a step in the history, so the phone's own way back closes it too.
+  useEffect(() => {
+    const back = () => setOpen('');
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
+  /** What was just written can change on its page, so the offer to undo it ends here. */
+  function view(id: string) { window.history.pushState(null, ''); setSaved(null); setOpen(id); }
   useEffect(() => {
     if (!draft.id) return;
     try { if (draft.text) sessionStorage.setItem(draftKey, JSON.stringify(draft)); else sessionStorage.removeItem(draftKey); } catch { /* The text is still on screen. */ }
   }, [draft]);
 
   function go(next: Page) {
-    voice.stop(); setSaved(null); setSaveError(''); setOpen(''); setFilled(''); setPage(next);
+    voice.stop(); setSaved(null); setSaveError(''); setFilled(''); setPage(next);
     root.current?.closest('main')?.scrollTo(0, 0);
   }
   const put = (moment: Moment) => setData(value => value && { ...value, moments: [moment, ...value.moments.filter(item => item.id !== moment.id)].sort(newestFirst) });
@@ -122,16 +132,17 @@ export default function Moments() {
     const result = (await call({ action: 'month', month: key, answers, revision })).month as MonthRecord;
     setData(value => value && { ...value, months: [...value.months.filter(item => item.month !== key), result].sort((a, b) => a.month.localeCompare(b.month)) });
   });
-  function look(id: string) { go('town'); setOpen(id); }
+  const opened = data?.moments.find(moment => moment.id === open);
 
   if (!page) return <div className={s.root} />;
   if (month && data) return <div className={s.root} ref={root}><MonthForm key={month} month={month} today={today} record={data.months.find(item => item.month === month)} save={saveMonth} close={() => { setFilled(month); setMonth(''); root.current?.closest('main')?.scrollTo(0, 0); }} /></div>;
   return <div className={s.root} ref={root}>
     <nav className={s.nav} aria-label={t('闪光点')}>{pages.map(item => <button key={item.key} type="button" aria-current={page === item.key ? 'page' : undefined} onClick={() => go(item.key)}>
       <svg viewBox="0 0 24 24" width="24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{item.icon}</svg>{t(item.label)}</button>)}</nav>
-    {page === 'write' ? <WritePage draft={draft} setDraft={setDraft} today={today} voice={voice} saving={saving} error={saveError} saved={!!saved} save={save} undo={undo} more={() => saved && look(saved.id)} />
+    {page === 'write' ? <WritePage draft={draft} setDraft={setDraft} today={today} voice={voice} saving={saving} error={saveError} saved={!!saved} save={save} undo={undo} more={() => saved && view(saved.id)} />
       : !data ? <p className={s.empty} role="status">{loadError ? <>{t(loadError)}<button type="button" className={s.icon} aria-label={t('重试')} title={t('重试')} onClick={() => void load()}><RotateCw aria-hidden="true" /></button></> : t('加载中…')}</p>
-      : page === 'town' ? <TownPage data={data} wide={wide} open={open} setOpen={setOpen} actions={actions} />
-      : <ChangePage data={data} look={look} fill={setMonth} from={filled} />}
+      : page === 'town' ? <TownPage data={data} wide={wide} view={view} />
+      : <ChangePage data={data} look={view} fill={setMonth} from={filled} />}
+    {opened && <MomentPage key={opened.id} moment={opened} today={today} unsaved={unsaved.current[opened.id]} keep={value => { unsaved.current[opened.id] = value; }} close={() => window.history.back()} actions={actions} />}
   </div>;
 }

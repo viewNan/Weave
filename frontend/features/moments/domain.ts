@@ -9,18 +9,32 @@ export const kindLabels: Record<Kind, string> = { rough: '不太顺', decision: 
 export const followUps = ['context', 'hard', 'did', 'later', 'care'] as const;
 export type FollowUp = typeof followUps[number];
 export const followUpLabels: Record<FollowUp, string> = { context: '本来是什么情况？', hard: '难在哪儿？', did: '那你怎么做的？', later: '后来呢？', care: '你当时最在意什么？' };
+/** What a question asks for, before it is answered. */
+export const invites: Record<FollowUp, [title: string, hint: string]> = {
+  context: ['补充当时的预期或背景', '当时原本以为会怎样？（选填）'], hard: ['难在哪儿', '当时卡在哪一步？（选填）'], did: ['那你怎么做的', '最后做了什么？（选填）'],
+  later: ['后来呢', '结果怎么样了？（选填）'], care: ['你当时最在意什么', '心里最放不下的是哪一点？（选填）'],
+};
 
 export const lookBacks = ['same', 'different', 'unsure'] as const;
 export type LookBack = typeof lookBacks[number] | '';
 export const lookBackLabels: Record<LookBack, string> = { same: '还会这么选', different: '会换个做法', unsure: '说不清', '': '先放着' };
+export const lookHints: Record<Exclude<LookBack, ''>, string> = { same: '现在看，当时做对了什么？（可不填）', different: '如果重来一次，你会怎么调整？', unsure: '还在观察什么，或卡在哪里？' };
 
 /** Offered only when asked for. */
 export const prompts = ['最近有什么事，跟你想的不一样？', '最近有没有什么，是你改了又改的？', '最近有没有谁找你聊过什么？', '有没有哪次，话到嘴边没说？'];
 
+/** An earlier look-back; `on` is empty when the day was not kept. */
+export type PastLook = { answer: LookBack; note: string; on: string };
 export type Moment = Record<FollowUp, string> & {
-  id: string; text: string; kind: Kind; happened_on: string; look_back: LookBack; source: 'me' | 'ai';
+  id: string; text: string; kind: Kind; happened_on: string; source: 'me' | 'ai';
+  look_back: LookBack; look_back_note: string; look_back_on: string; look_back_past: PastLook[];
   revision: number; created_at: string; updated_at: string;
 };
+
+/** Past this many characters a note is read as a text, not as one line. */
+export const isLong = (text: string) => text.length > 80;
+/** Whether an earlier look-back said something else. */
+export const changedMind = (moment: Moment) => moment.look_back_past.some(past => past.answer !== moment.look_back);
 
 export const amounts = ['none', 'few', 'many', 'forgot', 'absent'] as const;
 export type Amount = typeof amounts[number];
