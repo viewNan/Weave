@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test from 'node:test';
 import { handleMcpRequest } from '../features/mcp/http.ts';
-import { addMonths, amountLabels, amountsFor, followUpLabels, japanToday, kindLabels, lookBackLabels, monthAnswers, monthQuestions, newestFirst, pastDay, prompts, recentMonths, weekOf, type Moment } from '../features/moments/domain.ts';
-import { exportMoments } from '../features/moments/export.ts';
+import { addMonths, amountLabels, amountsFor, changedMind, followUpLabels, invites, japanToday, kindLabels, lookBackLabels, lookHints, monthAnswers, monthQuestions, newestFirst, pastDay, prompts, recentMonths, weekOf, writtenTime, type Moment } from '../features/moments/domain.ts';
+import { exportMoments, noteText } from '../features/moments/export.ts';
 import { MomentService } from '../features/moments/service.ts';
 import { onlyRemoves, transcribeMoment } from '../features/moments/transcribe.ts';
 import { PracticeError } from '../features/practice/domain.ts';
@@ -21,7 +21,7 @@ class SqlStatement implements Statement {
 }
 class TestDatabase implements PracticeDatabase {
   raw = new DatabaseSync(':memory:');
-  constructor() { for (const name of ['0023_mcp_oauth', '0027_moments', '0028_moments_open_kinds']) this.raw.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8')); }
+  constructor() { for (const name of ['0023_mcp_oauth', '0027_moments', '0028_moments_open_kinds', '0029_moments_look_backs']) this.raw.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8')); }
   prepare(sql: string) { return new SqlStatement(this.raw, sql); }
   batch(statements: Statement[]) { return Promise.all(statements.map(statement => statement.run())); }
 }
@@ -37,11 +37,17 @@ test('days follow the Japanese calendar; weeks start on Monday, across years too
   assert.throws(() => pastDay('2026-12-26', '2026-12-25'), PracticeError); assert.throws(() => pastDay('2026-02-30', '2026-12-25'), PracticeError);
 });
 
+test('the time a note was written is read on the Japanese clock, past midnight too', () => {
+  assert.equal(writtenTime('2026-12-18T14:47:05.123Z'), '23:47'); assert.equal(writtenTime('2026-12-31T15:03:00.000Z'), '00:03');
+});
+
 test('one sentence is enough, and sending it twice keeps one note', async () => {
-  const { service } = make();
+  const { db, service } = make();
   const saved = await service.add({ id: 'a', text: ' 把椅子摆成了一圈。 ' });
   assert.deepEqual([saved.text, saved.kind, saved.happened_on, saved.source, saved.revision], ['把椅子摆成了一圈。', 'other', '2026-12-25', 'me', 0]);
-  await service.add({ id: 'a', text: '把椅子摆成了半圈。', kind: 'decision' });
+  // A repeat that arrives after midnight changes the words, not the day.
+  await new MomentService(db, () => new Date('2026-12-26T16:00:00Z')).add({ id: 'a', text: '把椅子摆成了半圈。', kind: 'decision', happened_on: '2026-01-01' });
+  assert.equal((await service.list()).moments[0].happened_on, '2026-12-25');
   const { moments, today } = await service.list();
   assert.equal(today, '2026-12-25'); assert.deepEqual(moments.map(value => [value.text, value.kind]), [['把椅子摆成了半圈。', 'decision']]);
   // Once a note was edited, a late repeat of the first request must not undo the edit.
@@ -61,11 +67,13 @@ test('opening up the kinds keeps every older note exactly as it was', () => {
   migrate('0028_moments_open_kinds');
   assert.deepEqual(rows(), before);
   insert('new', 'curious'); assert.equal(rows().length, 6);
+  const kept = rows(); migrate('0029_moments_look_backs');
+  assert.deepEqual(rows().map(row => ({ ...row })), kept.map(row => ({ ...row, look_back_note: '', look_back_on: '', look_back_past: '[]' })));
 });
 
 test('bad input is refused', async () => {
   const { service } = make();
-  for (const input of [{ text: 'x' }, { id: 'a', text: '  ' }, { id: 'a', text: 'x', kind: 'sad' }, { id: 'a', text: 'x', happened_on: '2026-12-26' }, { id: 'a', text: 'x'.repeat(10_001) }, { id: 'a', text: 'x', care: 3 }])
+  for (const input of [{ text: 'x' }, { id: 'a', text: '  ' }, { id: 'a', text: 'x', kind: 'sad' }, { id: 'a', text: 'x'.repeat(10_001) }, { id: 'a', text: 'x', care: 3 }])
     await assert.rejects(service.add(input), PracticeError, JSON.stringify(input).slice(0, 60));
   // The database takes any kind, so the service has to refuse unknown ones, in edits too.
   await service.add({ id: 'b', text: 'x' }); await assert.rejects(service.update({ id: 'b', revision: 0, kind: 'sad' }), PracticeError); await service.execute({ action: 'remove', id: 'b', revision: 0 });
@@ -88,6 +96,29 @@ test('edits and deletes made from an old version are refused, not merged silentl
   await assert.rejects(service.update({ id: 'a', revision: 1, text: 'x' }), status(404));
 });
 
+test('looking at a decision again keeps what was thought before', async () => {
+  const { service } = make();
+  await service.add({ id: 'a', text: '把书单减到四本。', kind: 'decision' });
+  const first = await service.update({ id: 'a', revision: 0, look_back: 'same' });
+  assert.deepEqual([first.look_back_on, first.look_back_past], ['2026-12-25', []]);
+  await service.update({ id: 'a', revision: 1, look_back_note: '真的读完了' });
+  // Without look_again it is a correction: nothing goes to the past and the words stay.
+  const corrected = await service.update({ id: 'a', revision: 2, look_back: 'unsure' });
+  assert.deepEqual([corrected.look_back, corrected.look_back_note, corrected.look_back_past], ['unsure', '真的读完了', []]);
+  const again = await service.update({ id: 'a', revision: 3, look_back: 'different', look_again: true });
+  assert.deepEqual([again.look_back, again.look_back_note, again.look_back_past], ['different', '', [{ answer: 'unsure', note: '真的读完了', on: '2026-12-25' }]]);
+  assert.equal(changedMind(again), true); assert.equal(changedMind(corrected), false);
+  // From an old version nothing is kept twice or lost.
+  await assert.rejects(service.update({ id: 'a', revision: 3, look_back: 'same', look_again: true }), status(409));
+  assert.deepEqual((await service.list()).moments, [again]);
+  await assert.rejects(service.update({ id: 'a', revision: 4, look_back_note: 3 }), PracticeError);
+  await assert.rejects(service.update({ id: 'a', revision: 4, look_back_past: '[]' }), PracticeError);
+  // The first look has no past, and clearing one leaves no day.
+  await service.add({ id: 'b', text: 'x', kind: 'decision' });
+  assert.deepEqual((await service.update({ id: 'b', revision: 0, look_back: 'same', look_again: true })).look_back_past, []);
+  assert.equal((await service.update({ id: 'b', revision: 1, look_back: '' })).look_back_on, '');
+});
+
 test('monthly answers keep "forgot" and "did not come up" apart from "none" and from no answer', async () => {
   const { service } = make();
   const saved = await service.saveMonth({ month: '2026-12', revision: null, answers: { spoke: 'none', held: 'forgot', thought: 'absent' } });
@@ -101,7 +132,7 @@ test('monthly answers keep "forgot" and "did not come up" apart from "none" and 
   assert.throws(() => monthAnswers({ mood: 'few' }), PracticeError); assert.throws(() => monthAnswers([]), PracticeError);
 });
 
-const note = (values: Partial<Moment>): Moment => ({ id: 'n', text: '', kind: 'other', happened_on: '2026-12-25', context: '', hard: '', did: '', later: '', care: '', look_back: '', source: 'me', revision: 0, created_at: '', updated_at: '', ...values });
+const note = (values: Partial<Moment>): Moment => ({ id: 'n', text: '', kind: 'other', happened_on: '2026-12-25', context: '', hard: '', did: '', later: '', care: '', look_back: '', look_back_note: '', look_back_on: '', look_back_past: [], source: 'me', revision: 0, created_at: '', updated_at: '', ...values });
 test('export follows the chosen range and language, and leaves unanswered things out', () => {
   const notes = [note({ text: '试了先念一段再聊。', kind: 'decision', care: '先让人\n有话说' }), note({ happened_on: '2026-07-01', text: '借了六把椅子。', source: 'ai' }), note({ happened_on: '2026-06-30', text: '最早的一条。' })];
   const months = [{ month: '2026-12', revision: 0, answers: { spoke: 'forgot', thought: 'few' } as const }, { month: '2026-11', revision: 0, answers: {} }];
@@ -111,9 +142,19 @@ test('export follows the chosen range and language, and leaves unanswered things
   assert.match(half, /借了六把椅子[^#]*AI 帮忙记的/u); assert.doesNotMatch(half, /最早的一条|2026-11|难在哪儿/u);
   assert.match(half, /跟老师、上司说话的时候：说了自己的想法：想不起来\n- 问别人之前，自己先想好了：一两次/u);
   assert.match(exportMoments(notes, months, 'all', '2026-12-25', t), /最早的一条/u);
+  const looked = note({ kind: 'decision', look_back: 'different', look_back_note: '少摆\n几本', look_back_past: [{ answer: 'unsure', note: '', on: '' }, { answer: 'same', note: '挺好', on: '2026-12-18' }] });
+  assert.match(exportMoments([looked], [], 'all', '2026-12-25', t), /- 现在回头看：会换个做法 少摆 几本\n- 2026-12-18选过「还会这么选」 挺好\n- 之前选过「说不清」/u);
   assert.doesNotMatch(exportMoments(notes, months, 'month', '2026-12-25', t), /借了六把椅子/u);
   for (const language of ['ja', 'en'] as const) assert.doesNotMatch(exportMoments([note({ text: 'x', kind: 'decision' })], months, 'all', '2026-12-25', (message, ...values) => translate(language, message, ...values)), /现在回头看|每月回想|闪光点/u);
   assert.deepEqual([note({ id: 'a', created_at: '1' }), note({ id: 'b', created_at: '2' }), note({ id: 'c', happened_on: '2026-12-26' })].sort(newestFirst).map(value => value.id), ['c', 'b', 'a']);
+});
+
+test('copying one note takes its words and only the answers that were written', () => {
+  const plain = { text: '第一行\n第二行', context: '', hard: '', did: '', later: '', care: '' } as Moment;
+  const zh = (message: string) => message;
+  assert.equal(noteText(plain, zh), '第一行\n第二行');
+  assert.equal(noteText({ ...plain, care: '不想拖', hard: '没时间' }, zh), '第一行\n第二行\n\n难在哪儿？\n没时间\n\n你当时最在意什么？\n不想拖');
+  assert.equal(noteText({ ...plain, kind: 'decision', look_back: 'same', look_back_note: '读完了' }, zh), '第一行\n第二行\n\n现在回头看：还会这么选\n读完了');
 });
 
 test('tidying speech may only take words out', () => {
@@ -156,7 +197,7 @@ test('speech problems are reported plainly and nothing said reaches the log', as
 
 test('an AI app can read and add notes through MCP, but not change or delete them', async () => {
   const db = new TestDatabase(), token = 'test-token-for-moments-'.repeat(3);
-  await new MomentService(db, clock).add({ id: 'mine', text: '海报改到第四版。', kind: 'rough', happened_on: '2026-11-28', hard: '字太多' });
+  await new MomentService(db, () => new Date('2026-11-28T03:00:00Z')).add({ id: 'mine', text: '海报改到第四版。', kind: 'rough', hard: '字太多' });
   await new MomentService(db, clock).saveMonth({ month: '2026-11', revision: null, answers: { held: 'forgot' } });
   const rpc = async (method: string, params?: unknown) => (await (await handleMcpRequest(new Request('https://weave.example/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }), { PUSH_SUBSCRIPTIONS_DB: db, WEAVE_MCP_TOKEN: token }))!.json() as any).result;
@@ -165,12 +206,12 @@ test('an AI app can read and add notes through MCP, but not change or delete the
   assert.deepEqual((await rpc('tools/list')).tools.map((tool: { name: string }) => tool.name).filter((name: string) => name.startsWith('moments')), ['moments_list', 'moments_add']);
 
   const added = (await call('moments_add', { text: '邻居送了薄荷。', kind: 'told', happened_on: '2026-12-01', id: 'mine', source: 'me' })).structuredContent.note;
-  assert.equal(added.written_by, 'ai'); assert.notEqual(added.id, 'mine'); assert.equal('care' in added, false);
+  assert.equal(added.written_by, 'ai'); assert.equal(added.happened_on, japanToday()); assert.notEqual(added.id, 'mine'); assert.equal('care' in added, false);
   const all = (await call('moments_list')).structuredContent;
   assert.deepEqual(all.notes.map((value: any) => [value.text, value.written_by]), [['邻居送了薄荷。', 'ai'], ['海报改到第四版。', 'owner']]);
   assert.deepEqual(all.months, [{ month: '2026-11', answers: { held: 'forgot' } }]);
   assert.equal((await call('moments_list', { search: '字太多' })).structuredContent.total, 1);
-  assert.equal((await call('moments_list', { from: '2026-12-01', to: '2026-12-31' })).structuredContent.total, 1);
+  assert.equal((await call('moments_list', { from: '2026-11-01', to: '2026-11-30' })).structuredContent.total, 1);
   assert.equal((await call('moments_list', { limit: 1, offset: 1 })).structuredContent.notes[0].text, '海报改到第四版。');
   assert.equal((await call('moments_add', { text: '为什么傍晚的影子是蓝的？', kind: 'curious' })).structuredContent.note.kind, 'curious');
   assert.deepEqual((await call('moments_list', { kind: 'curious' })).structuredContent.notes.map((value: any) => value.text), ['为什么傍晚的影子是蓝的？']);
@@ -181,7 +222,7 @@ test('an AI app can read and add notes through MCP, but not change or delete the
 });
 
 test('labels the page looks up by variable are translated, and leave the wording of other pages alone', () => {
-  const labels = [kindLabels, followUpLabels, lookBackLabels, amountLabels].flatMap(value => Object.values(value)).concat(prompts, monthQuestions.flatMap(question => [question.tab, question.title, question.chart, ...question.answers.map(answer => answer.label)]),
+  const labels = [kindLabels, followUpLabels, lookBackLabels, lookHints, amountLabels].flatMap(value => Object.values<string>(value)).concat(prompts, Object.values(invites).flat(), monthQuestions.flatMap(question => [question.tab, question.title, question.chart, ...question.answers.map(answer => answer.label)]),
     ['记一笔', '小镇', '变化', '拿过的主意', '每月回想', '记了什么', '没填', '这个月', '最近半年', '全部', '没复制上，可以存成文件。']);
   assert.deepEqual(labels.filter(label => !(label in messages)), []);
   assert.deepEqual(['Save', 'Delete', 'Edit', 'Cancel', 'Done'].map(label => translate('zh-CN', label)), ['保存', '删除', '编辑', '取消', '完成']);

@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { Check } from 'lucide-react';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
 import { amountLabels, amountsFor, monthQuestions, type Amount, type AnswerKey, type MonthAnswers, type MonthRecord } from '../domain';
 import { monthLabel } from './dates';
@@ -25,6 +26,6 @@ export default function MonthForm({ month, today, record, save, close }: Props) 
       </div>)}
     </section>)}
     {error && <p className={s.error} role="alert">{t(error)}</p>}
-    <button type="button" className={`${s.save} ${s.wide}`} disabled={busy} onClick={() => void done()}>{t('好了')}</button>
+    <button type="button" className={`${s.save} ${s.wide}`} aria-label={t('好了')} title={t('好了')} disabled={busy} onClick={() => void done()}><Check aria-hidden="true" /></button>
   </div>;
 }
