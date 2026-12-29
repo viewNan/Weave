@@ -4,7 +4,7 @@ import { planDay, PracticeError, text } from '../practice/domain.ts';
 export const kinds = ['rough', 'decision', 'surprise', 'told', 'curious', 'other'] as const;
 export type Kind = typeof kinds[number];
 /** Chinese source strings; the page passes them through t(). */
-export const kindLabels: Record<Kind, string> = { rough: '不太顺', decision: '做了个决定', surprise: '没想到', told: '有人跟我说', curious: '好奇', other: '其他' };
+export const kindLabels: Record<Kind, string> = { rough: '不太顺', decision: '做了个决定', surprise: '没想到', told: '有人跟我说', curious: '好奇', other: '杂记' };
 
 export const followUps = ['context', 'hard', 'did', 'later', 'care'] as const;
 export type FollowUp = typeof followUps[number];

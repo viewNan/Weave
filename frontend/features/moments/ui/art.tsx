@@ -2,14 +2,14 @@
 import type { Kind, Moment } from '../domain';
 
 export const INK = '#4B3425', UP = '#EE8B45', DOWN = '#B9A9F2', PALE = '#DCD0C8';
-export const kindColors: Record<Kind, string> = { rough: '#B9A9F2', decision: '#9BB068', surprise: '#F7C64A', told: '#F0A06A', curious: '#86C5D8', other: PALE };
+export const kindColors: Record<Kind, string> = { rough: '#B9A9F2', decision: '#9BB068', surprise: '#F7C64A', told: '#F0A06A', curious: '#86C5D8', other: '#F2AEB8' };
 const signs: Record<Kind, React.ReactNode> = {
   rough: <path d="M9 23l5.5-7 5.5 8 5.5-8 5.5 7" />,
   decision: <path d="M20 31v-8L12 13M20 23l8-10M22.5 12H28.5v6" />,
   surprise: <path d="M20 10v12.5M20 29v.1" />,
   told: <path d="M13 11h14a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-7l-6 5v-5h-1a4 4 0 0 1-4-4v-6a4 4 0 0 1 4-4z" />,
   curious: <path d="M14.5 15.5a5.5 5.5 0 1 1 8.2 4.8c-1.8 1-2.7 2-2.7 4M20 30v.1" />,
-  other: <path d="M12 20v.1M20 20v.1M28 20v.1" strokeWidth="4" />,
+  other: <><path d="M15.5 14.2A4.9 4.9 0 0 1 24.5 14.2A4.9 4.9 0 0 1 27.2 22.6A4.9 4.9 0 0 1 20 27.9A4.9 4.9 0 0 1 12.8 22.6A4.9 4.9 0 0 1 15.5 14.2z" /><path d="M20 20.3v.1" strokeWidth="5" /></>,
 };
 /** Cat ears mean the note also says what mattered most. */
 export function Sign({ kind, size, ears = false, bare = false }: { kind: Kind; size: number; ears?: boolean; bare?: boolean }) {

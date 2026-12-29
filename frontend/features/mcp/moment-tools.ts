@@ -5,7 +5,7 @@ import { PracticeError } from '../practice/domain.ts';
 import { read, schema, str, write, type Tool } from './tools.ts';
 
 const day = { pattern: '^\\d{4}-\\d{2}-\\d{2}$' };
-const kindHelp = 'rough = did not go smoothly, decision = made a decision, surprise = did not expect it, told = someone said something, curious = a question or idea that just popped up, no answer needed, other';
+const kindHelp = 'rough = did not go smoothly, decision = made a decision, surprise = did not expect it, told = someone said something, curious = a question or idea that just popped up, no answer needed, other = everyday jottings and passing thoughts, or anything that fits none of these';
 /** Drops empty answers, so an unanswered question is not mistaken for an answer. */
 const shown = ({ created_at: _created, updated_at: _updated, revision: _revision, source, ...note }: Moment) =>
   ({ ...Object.fromEntries(Object.entries(note).filter(([, value]) => value.length)), written_by: source === 'ai' ? 'ai' : 'owner' });

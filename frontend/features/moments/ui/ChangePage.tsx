@@ -89,7 +89,7 @@ function Monthly({ data: { months, today }, fill, from }: { data: Data; fill: (m
 function Kinds({ moments }: { moments: Moment[] }) {
   const { t } = useLanguage();
   const counts = kinds.map(kind => ({ kind, count: moments.filter(moment => moment.kind === kind).length })).filter(item => item.count)
-    .sort((a, b) => Number(a.kind === 'other') - Number(b.kind === 'other') || b.count - a.count), most = Math.max(...counts.map(item => item.count));
+    .sort((a, b) => b.count - a.count), most = Math.max(...counts.map(item => item.count));
   return <section className={s.kinds}><h3>{t('记得最多的是哪种事')}</h3>{counts.map(({ kind, count }) => <div key={kind}><i style={{ width: `${count / most * 55}%`, background: kindColors[kind] }}><Sign kind={kind} size={36} bare /></i><span>{t(kindLabels[kind])}</span><b>{count}</b></div>)}</section>;
 }
 
