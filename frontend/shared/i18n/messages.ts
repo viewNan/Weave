@@ -26,7 +26,7 @@ export const messages: Readonly<Record<string, string>> = {
   "没想到": "Unexpected",
   "有人跟我说": "Someone said",
   "好奇": "Curious",
-  "其他": "Other",
+  "杂记": "Jottings",
   "不知道写什么？问我一个问题": "Not sure what to write? Ask me something",
   "换一个问题": "Another question",
   "算了": "Never mind",
