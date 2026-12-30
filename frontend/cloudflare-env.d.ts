@@ -5,6 +5,11 @@ declare global {
     };
     /** The demo site's database, bound to the production Worker so the owner can review its guestbook. */
     DEMO_GUESTBOOK_DB?: CloudflareEnv['PUSH_SUBSCRIPTIONS_DB'];
+    /** Search by meaning and the pictures of /console/collection. Without them search works by words, and pictures cannot be added. */
+    AI?: unknown;
+    COLLECTION_VECTORS?: unknown;
+    COLLECTION_IMAGES?: unknown;
+    COLLECTION_RESIZER?: unknown;
     VAPID_PUBLIC_KEY?: string;
     VAPID_PRIVATE_KEY?: string;
     VAPID_SUBJECT?: string;

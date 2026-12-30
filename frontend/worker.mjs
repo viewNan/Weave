@@ -2,6 +2,7 @@ import { alertFailure } from './features/alerts/alert-service.ts';
 import { guardRequest } from './features/access/server/access-guard.ts';
 import { demoGate, demoRateLimit, isDemoWorker } from './features/demo/gate.ts';
 import { ensureDemoDatabase, resetDemoDatabase } from './features/demo/reset.ts';
+import { createCollectionService } from './features/collection/env.ts';
 import { handleMcpRequest } from './features/mcp/http.ts';
 import { createMorningBriefServiceFromEnv } from './features/morning-brief/services/create-morning-brief-service.ts';
 import { createRecipeServiceFromEnv } from './features/recipes/services/create-recipe-service.ts';
@@ -58,6 +59,9 @@ export default {
       }));
       return;
     }
+    // Items the search index missed when they were saved.
+    ctx.waitUntil((async () => { const collection = await createCollectionService(env); await collection.sync(50); await collection.refreshNear(); })()
+      .catch(error => console.error('Collection index update failed.', error instanceof Error ? error.name : 'UnknownError')));
     ctx.waitUntil((async () => {
       const preferences = await new D1NotificationPreferences(env.PUSH_SUBSCRIPTIONS_DB).read();
       if (controller.cron === '0 9 * * *') {
