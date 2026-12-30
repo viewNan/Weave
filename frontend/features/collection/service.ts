@@ -1,6 +1,6 @@
 import { identifier, PracticeError, referenceUrl, revision, text } from '../practice/domain.ts';
 import type { PracticeDatabase } from '../practice/service.ts';
-import { NEAR_SCORE, fuse, folderName, imageType, itemNumber, MAX_BODY, MAX_IMAGE_BYTES, MAX_IMAGES, pathName, rankByWords, shortText, subtree, tagList, urlKey, type CollectionImage, type Folder, type FullItem, type Hit, type Item, type Link, type Searchable } from './domain.ts';
+import { NEAR_SCORE, fuse, folderName, imageType, itemNumber, MAX_BODY, MAX_IMAGE_BYTES, MAX_IMAGES, pathName, rankByWords, shortText, subtree, tagKinds, tagList, urlKey, type CollectionImage, type Folder, type FullItem, type Hit, type Item, type Link, type Searchable, type TagKind, type TagKinds } from './domain.ts';
 import { previewLink } from './link-preview.ts';
 import type { SearchIndex } from './search-index.ts';
 
@@ -33,17 +33,21 @@ export class CollectionService {
   // Reading
 
   async folders(): Promise<Folder[]> { return (await this.sql('SELECT id,parent_id,name,note,position,archived,revision FROM collection_folders WHERE archived=0').all<Folder>()).results; }
-  async list(): Promise<{ folders: Folder[]; items: Item[]; links: Link[] }> {
-    const [folders, rows, tags, images, links] = await Promise.all([
+  async list(): Promise<{ folders: Folder[]; items: Item[]; links: Link[]; kinds: TagKinds }> {
+    const [folders, rows, tags, images, links, kinds] = await Promise.all([
       this.folders(),
       this.sql(`SELECT ${light} FROM collection_items ORDER BY number DESC`).all<Omit<Item, 'tags' | 'images'>>(),
       this.sql('SELECT item_number,tag FROM collection_tags ORDER BY rowid').all<{ item_number: number; tag: string }>(),
       this.sql('SELECT item_number,id,type,bytes FROM collection_images ORDER BY rowid').all<CollectionImage & { item_number: number }>(),
       this.sql('SELECT from_number,to_number,kind FROM collection_links').all<Link>(),
+      this.kinds(),
     ]);
     const tagged = Map.groupBy(tags.results, row => row.item_number), pictured = Map.groupBy(images.results, row => row.item_number);
-    return { folders, links: links.results, items: rows.results.map(row => ({ ...row, tags: (tagged.get(row.number) ?? []).map(entry => entry.tag),
+    return { folders, links: links.results, kinds, items: rows.results.map(row => ({ ...row, tags: (tagged.get(row.number) ?? []).map(entry => entry.tag),
       images: (pictured.get(row.number) ?? []).map(({ id, type, bytes }) => ({ id, type, bytes })) })) };
+  }
+  async kinds(): Promise<TagKinds> {
+    return Object.fromEntries((await this.sql('SELECT tag,kind FROM collection_tag_kinds').all<{ tag: string; kind: TagKind }>()).results.map(row => [row.tag.toLowerCase(), row.kind]));
   }
   private async row(number: number) {
     const row = await this.sql('SELECT * FROM collection_items WHERE number=?', number).first<Row>();
@@ -170,6 +174,18 @@ export class CollectionService {
     ]) as { results?: { number: number }[] }[];
     await this.sync(20);
     return (results.at(-1)?.results ?? []).map(row => row.number);
+  }
+
+  /** Says what tags are about. An empty kind takes it back. */
+  async sortTags(input: Input): Promise<TagKinds> {
+    if (!Array.isArray(input.tags) || !input.tags.length || input.tags.length > MAX_BULK) throw new PracticeError('请求格式无效。');
+    const statements = input.tags.map((entry: Input | null) => {
+      const [tag] = tagList([entry?.tag]), kind = entry?.kind;
+      if (!tag || typeof kind !== 'string' || kind && !Object.hasOwn(tagKinds, kind)) throw new PracticeError('请求格式无效。');
+      return kind ? this.sql('INSERT INTO collection_tag_kinds (tag,kind) VALUES (?,?) ON CONFLICT(tag) DO UPDATE SET kind=excluded.kind', tag, kind) : this.sql('DELETE FROM collection_tag_kinds WHERE tag=?', tag);
+    });
+    await this.db.batch(statements);
+    return this.kinds();
   }
 
   async saveFolder(input: Input): Promise<Folder> {
@@ -306,6 +322,7 @@ export class CollectionService {
       case 'update': return { item: await this.update(input) };
       case 'bulk': return { changed: await this.bulk(input) };
       case 'read-link': { const known = await this.sameLink(input.url); return { known, page: known ? null : await previewLink(input.url) }; }
+      case 'sort-tags': return { kinds: await this.sortTags(input) };
       case 'folder': return { folder: await this.saveFolder(input) };
       case 'archive-folder': return { folder: await this.archiveFolder(input) };
       case 'remove-image': return { image: await this.removeImage(input) };

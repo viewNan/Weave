@@ -1,9 +1,9 @@
 import { unreachable } from '../../../shared/network';
 import type { LinkPreview } from '../link-preview';
-import type { CollectionImage, Folder, FullItem, Hit, Item, Link } from '../domain';
+import type { CollectionImage, Folder, FullItem, Hit, Item, Link, TagKind, TagKinds } from '../domain';
 
 const url = '/api/internal/collection', failed = '数据服务暂不可用，请稍后重试。';
-export type Library = { folders: Folder[]; items: Item[]; links: Link[]; pictures: boolean };
+export type Library = { folders: Folder[]; items: Item[]; links: Link[]; kinds: TagKinds; pictures: boolean };
 async function read(response: Response) {
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) throw new Error(result?.error ?? failed);
@@ -32,6 +32,7 @@ export async function changeMany(items: { number: number; revision: number }[], 
   for (let start = 0; start < items.length; start += 100) changed.push(...(await send({ action: 'bulk', items: items.slice(start, start + 100).map(({ number, revision }) => ({ number, revision })), ...change })).changed);
   return changed;
 }
+export const sortTag = (tag: string, kind: TagKind | '') => send({ action: 'sort-tags', tags: [{ tag, kind }] });
 export const readLink = (link: string): Promise<{ known: number | null; page: LinkPreview | null }> => send({ action: 'read-link', url: link });
 
 const openedKey = 'weave-collection-opened';

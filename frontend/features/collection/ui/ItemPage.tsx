@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, Network, Pencil } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { itemCode, itemPath, trail, type FullItem } from '../domain';
+import { groupTags, itemCode, itemPath, trail, type FullItem } from '../domain';
 import { getItem, imageUrl, message, rememberOpened, smallImageUrl, updateItem, type Library } from './client';
 import ItemForm from './ItemForm';
 import { busyElsewhere, CopyIcon, Crumbs, focus, home, iconLink, Picture, tagHref } from './lists';
@@ -52,7 +52,7 @@ export default function ItemPage({ code, library, changed }: { code: string; lib
         {item.summary && <p className="mt-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{item.summary}</p>}
         {item.liked && field(t('喜欢哪里'), <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{item.liked}</p>)}
         {(item.url || item.origin) && field(t('来源'), <>{item.url && <a href={item.url} target="_blank" rel="noreferrer" className={`rounded-sm underline underline-offset-4 [overflow-wrap:anywhere] ${focus}`}>{item.url}</a>}{item.origin && <p className="[overflow-wrap:anywhere]">{item.origin}</p>}</>)}
-        {!!item.tags.length && field(t('标签'), <ul className="flex flex-wrap gap-x-4 gap-y-1">{item.tags.map(tag => <li key={tag}><Link href={tagHref(tag)} className={`rounded-sm underline underline-offset-4 ${focus}`}>{tag}</Link></li>)}</ul>)}
+        {!!item.tags.length && field(t('标签'), <ul className="flex flex-wrap gap-x-4 gap-y-1">{groupTags(library.kinds, item.tags).flatMap(group => group.tags).map(tag => <li key={tag}><Link href={tagHref(tag)} className={`rounded-sm underline underline-offset-4 ${focus}`}>{tag}</Link></li>)}</ul>)}
         {!!near.length && field(t('相近的'), <ul className="mt-2 grid grid-cols-3 gap-3">{near.map(other => <li key={other.number}><Link href={itemPath(other.number)} className={`block rounded-md text-sm hover:underline ${focus}`}><Picture item={other} className="mb-1.5 aspect-[4/3] w-full" />{other.title}</Link></li>)}</ul>)}
       </div>
     </div>

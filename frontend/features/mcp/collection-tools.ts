@@ -1,6 +1,6 @@
 // Tools for the owner's library (/console/collection). Items and folders can be added, changed and archived; nothing is deleted.
 import { fetchPicture, previewLink } from '../collection/link-preview.ts';
-import { childFolders, itemCode, itemNumber, itemPath, pathName, subtree, type Folder, type FullItem, type Item } from '../collection/domain.ts';
+import { groupTags, childFolders, itemCode, itemNumber, itemPath, pathName, subtree, type Folder, type FullItem, type Item } from '../collection/domain.ts';
 import { createCollectionService } from '../collection/env.ts';
 import type { CollectionService } from '../collection/service.ts';
 import { PracticeError } from '../practice/domain.ts';
@@ -43,6 +43,18 @@ async function look(service: CollectionService, items: FullItem[]) {
   }
   return { pictures, shown, missing: wanted.length - shown.length };
 }
+const kindHelp = 'style = how it is made or drawn (丝网印刷, 水彩, 像素, 3D), subject = what it shows or is about (猫, 烟花, 房子), colour = colours and light (撞色, 暖光), time = time of day, season, weather or festival (夜景, 秋天, 雪, 新年), form = what sort of thing it is (游戏, 提示词, 界面规范)';
+/** What the library already has that is close to a new item. By meaning when that works: a long description shares single words with almost anything. */
+async function alike(service: CollectionService, about: unknown[], origin: string) {
+  const query = about.flat().filter(part => typeof part === 'string' && part.trim()).join(' ').slice(0, 500);
+  const { hits, meaning } = await service.search({ query, limit: 5 }), { folders, items } = await service.list();
+  return hits.filter(hit => !meaning || hit.meaning).flatMap(hit => items.filter(item => item.number === hit.number).map(item => short(item, folders, origin)));
+}
+/** Reminds the model of new tags, which would otherwise pile up in one mixed row on the page. */
+async function unsorted(service: CollectionService, tags: string[]) {
+  const left = tags.length ? groupTags(await service.kinds(), tags).find(group => group.kind === null)?.tags ?? [] : [];
+  return left.length ? { tags_to_sort: left, next: 'Call collection_tags once to say what these tags are about.' } : {};
+}
 const count = (value: unknown, fallback: number, max: number) => {
   if (value === undefined) return fallback;
   if (!Number.isInteger(value) || Number(value) < 1 || Number(value) > max) throw new PracticeError(`limit 需为 1–${max} 的整数。`);
@@ -53,14 +65,14 @@ const agreed = (args: Record<string, unknown>, what: string) => { if (args.owner
 export const collectionTools: Tool[] = [
   {
     name: 'collection_tree', title: '查看收集目录', annotations: read,
-    description: 'The folders of the owner\'s library as an outline, with what belongs in each and how many items it holds, and the tags in use. Read it before saving, and to choose where to search.',
+    description: 'The folders of the owner\'s library as an outline, with what belongs in each and how many items it holds, and the tags in use, grouped by what they are about. Read it before saving, and to choose where to search.',
     inputSchema: schema({}),
     async run(service, _args, context) {
-      const { folders, items } = await (await open(context, service.clock)).list(), live = items.filter(item => !item.archived);
+      const { folders, items, kinds } = await (await open(context, service.clock)).list(), live = items.filter(item => !item.archived);
       const tags = new Map<string, number>();
       for (const item of live) for (const tag of item.tags) tags.set(tag, (tags.get(tag) ?? 0) + 1);
       const branch = (parent: string | null): unknown[] => childFolders(folders, parent).map(folder => ({ id: folder.id, name: folder.name, ...(folder.note ? { note: folder.note } : {}), items: live.filter(item => item.folder_id === folder.id).length, folders: branch(folder.id) }));
-      return { folders: branch(null), not_filed: live.filter(item => !item.folder_id).length, tags: Object.fromEntries([...tags].sort((a, b) => b[1] - a[1]).slice(0, 100)) };
+      return { folders: branch(null), not_filed: live.filter(item => !item.folder_id).length, tags: Object.fromEntries(groupTags(kinds, [...tags].sort((a, b) => b[1] - a[1]).slice(0, 150).map(([tag]) => tag)).map(group => [group.kind ?? 'not_sorted', Object.fromEntries(group.tags.map(tag => [tag, tags.get(tag)]))])) };
     },
   },
   {
@@ -100,11 +112,12 @@ export const collectionTools: Tool[] = [
   },
   {
     name: 'collection_save', title: '收一条或修改', annotations: write,
-    description: 'Adds an item, or with code changes only the fields that are sent. Only when the owner asks. A link that is already saved is not added again: the existing item comes back with already_saved. For a new link the page\'s cover picture is added, and its title and description are used where you send none; some sites cannot be read, then send at least a title. archived=true hides an item, false brings it back. Moving an item that is already filed needs the owner\'s agreement.',
+    description: 'Adds an item, or with code changes only the fields that are sent. Only when the owner asks. You do the filing yourself. A new item is first compared with what is there: when something is close, nothing is saved yet and you get the list. Then decide. The same thing or the same set of material: add to that item with its code, using add_body, image_url or collection_upload. Close to it: save again with compared=true into the same folder. Nothing fits: make a subfolder with collection_folder and save there. A link that is already saved is not added again: the existing item comes back with already_saved. For a new link the page\'s cover picture is added, and its title and description are used where you send none; some sites cannot be read, then send at least a title. archived=true hides an item, false brings it back. Moving an item that is already filed needs the owner\'s agreement.',
     inputSchema: schema({ code, title: str('A short name the owner would recognise. Needed for a new item without a link.', { maxLength: 200 }), summary: str('What it is, in one to three plain sentences, from the source itself. Do not guess.', { maxLength: 2000 }),
-      folder: str(`${folderHelp} Leave out when unsure: the item then waits to be filed.`), tags: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 20, description: 'Style, subject, technique. Reuse tags from collection_tree. Replaces all tags of an existing item.' },
+      folder: str(`${folderHelp} Choose it yourself. Leave out only when nothing fits and a new top-level folder would be needed: the item then waits to be filed.`),
+      compared: { type: 'boolean', description: 'True after you looked at the similar items this tool listed and decided on a new item.' }, tags: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 20, description: 'Style, subject, technique. Reuse tags from collection_tree. Replaces all tags of an existing item.' },
       picture: str('What the picture shows: subject, setting, colours, style, mood. Search relies on it.', { maxLength: 2000 }), liked: str('What the owner said they like about it, in their words. Never guess.', { maxLength: 2000 }),
-      url: str('The http(s) link.', { maxLength: 2000 }), image_url: str('The public web address of a picture file to add, used instead of the page\'s cover.', { maxLength: 2000 }), origin: str('Where it is from when there is no link, for example the post title and author.', { maxLength: 500 }), body: str('A long text worth keeping whole, such as a prompt the owner gave you.', { maxLength: 100000 }),
+      url: str('The http(s) link.', { maxLength: 2000 }), image_url: str('The public web address of a picture file to add, used instead of the page\'s cover.', { maxLength: 2000 }), origin: str('Where it is from when there is no link, for example the post title and author.', { maxLength: 500 }), body: str('A long text worth keeping whole, such as a prompt the owner gave you.', { maxLength: 100000 }), add_body: str('Text to put after the text an existing item already has, such as a second prompt or another link of the same set.', { maxLength: 100000 }),
       collected_on: str('YYYY-MM-DD, only for things collected on an earlier day. For new items.'), related: { type: 'array', items: code, maxItems: 20, description: 'Codes of items the owner wants linked to an existing item. Replaces earlier ones.' },
       archived: { type: 'boolean' }, owner_agreed: { type: 'boolean', description: 'True only after the owner agreed to move a filed item.' } }),
     async run(service, args, context) {
@@ -113,20 +126,27 @@ export const collectionTools: Tool[] = [
       const withPicture = async (number: number, load: () => Promise<Uint8Array | null>) => {
         let problem = '';
         try { const file = await load(); if (file) await collection.addImage(number, file); } catch (error) { if (!(error instanceof PracticeError)) throw error; problem = error.message; }
-        return { item: await receipt(collection, await collection.get(number), context.origin), ...(problem ? { picture_problem: problem } : {}) };
+        const saved = await collection.get(number);
+        return { item: await receipt(collection, saved, context.origin), ...await unsorted(collection, saved.tags), ...(problem ? { picture_problem: problem } : {}) };
       };
-      const { code: which, folder, owner_agreed: _agreed, image_url: imageUrl, ...fields } = args;
+      const { code: which, folder, owner_agreed: _agreed, image_url: imageUrl, compared, add_body: more, ...fields } = args;
+      if (more !== undefined && (which === undefined || fields.body !== undefined || typeof more !== 'string' || !more.trim())) throw new PracticeError('add_body 只能用来给已有的内容加文字，而且不能和 body 一起用。');
       const target = folder === undefined ? undefined : folder === '' ? null : findFolder(await collection.folders(), folder).id;
       if (which === undefined) {
         const same = await collection.sameLink(fields.url);
         if (same) return { already_saved: true, item: await receipt(collection, await collection.get(same), context.origin) };
         const page = fields.url ? await previewLink(fields.url).catch(() => null) : null;
         if (!fields.title && !page?.title) throw new PracticeError(fields.url ? '这个网页读不到标题，请写上 title 再存一次。' : '请写标题。');
+        if (compared !== true) {
+          const similar = await alike(collection, [fields.title || page?.title, fields.tags, fields.summary || page?.summary, fields.picture], context.origin);
+          if (similar.length) return { saved: false, similar, next: 'Nothing is saved yet. Same thing or same set: add to that item with its code. Otherwise save again with compared=true, in the folder of the closest one if it belongs there, or in a new subfolder.' };
+        }
         const added = await collection.add({ ...fields, title: fields.title || page?.title, summary: fields.summary || page?.summary, folder_id: target, id: crypto.randomUUID() }, 'ai');
         return withPicture(added.number, async () => imageUrl ? fetchPicture(imageUrl) : page?.image ? new Uint8Array(Buffer.from(page.image.data, 'base64')) : null);
       }
       const current = await collection.get(which);
       if (target !== undefined && current.folder_id && target !== current.folder_id) agreed(args, '移动已经放好的内容');
+      if (more !== undefined) fields.body = [current.body, (more as string).trim()].filter(Boolean).join('\n\n');
       if (Object.keys(fields).length || target !== undefined || !imageUrl) await collection.update({ ...fields, ...(target === undefined ? {} : { folder_id: target }), number: current.number, revision: current.revision });
       return withPicture(current.number, async () => imageUrl ? fetchPicture(imageUrl) : null);
     },
@@ -145,12 +165,22 @@ export const collectionTools: Tool[] = [
       if (target !== undefined && found.some(item => item.folder_id && item.folder_id !== target)) agreed(args, '移动已经放好的内容');
       if (args.archived === true) agreed(args, '归档');
       const changed = new Set(await collection.bulk({ items: found.map(({ number, revision }) => ({ number, revision })), folder_id: target, archived: args.archived, add_tags: args.add_tags })), skipped = numbers.filter(number => !changed.has(number));
-      return { changed: numbers.filter(number => changed.has(number)).map(itemCode), ...(skipped.length ? { changed_elsewhere_and_skipped: skipped.map(itemCode) } : {}), ...(target ? { folder_page: folderPage(context.origin, folders.find(folder => folder.id === target)!) } : {}) };
+      return { changed: numbers.filter(number => changed.has(number)).map(itemCode), ...(skipped.length ? { changed_elsewhere_and_skipped: skipped.map(itemCode) } : {}), ...(target ? { folder_page: folderPage(context.origin, folders.find(folder => folder.id === target)!) } : {}), ...await unsorted(collection, Array.isArray(args.add_tags) ? args.add_tags.map(String) : []) };
+    },
+  },
+  {
+    name: 'collection_tags', title: '给收集的标签分类', annotations: write,
+    description: `Says what tags are about, so the page can show them in groups. Do it for every new tag. ${kindHelp}.`,
+    inputSchema: schema({ tags: { type: 'array', minItems: 1, maxItems: 100, items: schema({ tag: str('The tag.', { maxLength: 40 }), kind: { type: 'string', enum: ['style', 'subject', 'colour', 'time', 'form'] } }, ['tag', 'kind']) } }, ['tags']),
+    async run(service, args, context) {
+      const collection = await open(context, service.clock);
+      await collection.sortTags({ tags: args.tags });
+      return { sorted: (args.tags as unknown[]).length };
     },
   },
   {
     name: 'collection_folder', title: '新建或修改收集文件夹', annotations: write,
-    description: 'Adds a folder, or with folder renames, describes or moves one. You may add a subfolder when several items share a clear theme and no folder fits; tell the owner afterwards. A new top-level folder, or moving, renaming or removing a folder, needs the owner\'s agreement first. archived=true removes an empty folder.',
+    description: 'Adds a folder, or with folder renames, describes or moves one. Add a subfolder yourself when a new item has nothing similar and no folder fits; tell the owner afterwards. A new top-level folder, or moving, renaming or removing a folder, needs the owner\'s agreement first. archived=true removes an empty folder.',
     inputSchema: schema({ folder: str(`The folder to change. ${folderHelp}`), name: str('Its name, without a slash.', { maxLength: 60 }), parent: str(`Where it goes. ${folderHelp} Empty for the top level.`),
       note: str('What belongs here and what does not, in one line.', { maxLength: 300 }), archived: { type: 'boolean', enum: [true], description: 'Removes the folder. It has to be empty.' }, owner_agreed: { type: 'boolean', description: 'True only after the owner agreed.' } }),
     async run(service, args, context) {

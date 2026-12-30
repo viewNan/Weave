@@ -120,6 +120,13 @@ export const messages: Readonly<Record<string, string>> = {
   "一次最多整理 100 条。": "100 items at most at a time.",
   "这个地址的图片取不到。": "The picture at this address could not be fetched.",
   "这张图超过 5 MB，取不了。": "This picture is over 5 MB and could not be fetched.",
+  "画风": "Style",
+  "题材": "Subject",
+  "颜色光线": "Colour",
+  "时节": "Time",
+  "类型": "Kind",
+  "其他": "Other",
+  "这个标签属于": "This tag is about",
   // 闪光点. Kept first: when two sources share one English text, t("Save") and the like must find the later, general one.
   "闪光点": "Moments",
   "记一笔": "Write",

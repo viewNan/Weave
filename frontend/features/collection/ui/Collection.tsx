@@ -7,8 +7,8 @@ import { ArrowUpDown, Check, ChevronRight, FolderPlus, FolderTree, LayoutGrid, L
 import { Button } from '../../../components/ui/button';
 import { DropdownMenu, DropdownMenuItem } from '../../../components/ui/dropdown-menu';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { childFolders, itemPath, subtree, trail, type Folder, type FullItem, type Hit, type Item } from '../domain';
-import { changeMany, getLibrary, message, search, type Library } from './client';
+import { childFolders, groupTags, itemPath, kindOf, subtree, tagKinds, trail, type Folder, type FullItem, type Hit, type Item, type TagKind } from '../domain';
+import { changeMany, getLibrary, message, search, sortTag, type Library } from './client';
 import FolderForm from './FolderForm';
 import ItemForm from './ItemForm';
 import ItemPage from './ItemPage';
@@ -96,11 +96,17 @@ export default function Collection() {
   for (const item of matching) for (const name of item.tags) counts.set(name, (counts.get(name) ?? 0) + 1);
   // Only tags that would narrow the list down.
   const useful = [...counts].filter(([name, count]) => count < matching.length && !picked.includes(name)).sort((a, b) => b[1] - a[1]).map(([name]) => name);
-  const chip = (name: string, on: boolean) => <button key={name} type="button" aria-pressed={on} className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-md border px-3 text-sm ${focus} ${on ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-accent'}`} onClick={() => setPicked(value => on ? value.filter(other => other !== name) : [...value, name])}>{name}{on && <X size={14} aria-hidden="true" />}</button>;
-  const chips = (picked.length > 0 || here.length > 4 && useful.length > 0) && <div role="group" aria-label={t('按标签筛选')} className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">{picked.map(name => chip(name, true))}{useful.slice(0, CHIPS).map(name => chip(name, false))}</div>;
+  const chip = (name: string) => { const on = picked.includes(name); return <button key={name} type="button" aria-pressed={on} className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-md px-2.5 text-sm ${focus} ${on ? 'bg-primary text-primary-foreground' : 'hover:bg-accent'}`} onClick={() => setPicked(value => on ? value.filter(other => other !== name) : [...value, name])}>{name}{on && <X size={14} aria-hidden="true" />}</button>; };
+  // One row for each thing a tag can be about, so a style never stands between a cat and a season.
+  const chips = (picked.length > 0 || here.length > 4 && useful.length > 0) && <div role="group" aria-label={t('按标签筛选')} className="mt-3">{groupTags(library?.kinds ?? {}, [...picked, ...useful]).map(({ kind, tags }) => <div key={kind ?? ''} role="group" aria-label={t(kind ? tagKinds[kind] : '其他')} className="flex items-baseline">
+    <span className="w-[4.75rem] shrink-0 text-sm text-muted-foreground" aria-hidden="true">{t(kind ? tagKinds[kind] : '其他')}</span><div className="-mr-4 flex min-w-0 flex-1 gap-1 overflow-x-auto p-0.5 pr-4 sm:mr-0 sm:flex-wrap sm:pr-0.5">{[...new Set([...tags.filter(name => picked.includes(name)), ...tags.slice(0, CHIPS)])].map(chip)}</div></div>)}</div>;
 
+  async function sort(kind: string) {
+    setNotice(null);
+    try { await sortTag(tag, kind as TagKind | ''); await load(); } catch (failure) { setNotice({ text: t(message(failure)) }); }
+  }
   function listed(title: string) {
-    return <><div className="flex items-center gap-2"><h2 className="min-w-0 truncate text-lg font-semibold">{title}</h2>{!!here.length && controls}</div>{chips}
+    return <><div className="flex items-center gap-2"><h2 className="min-w-0 truncate text-lg font-semibold">{title}</h2>{tag && <select aria-label={t('这个标签属于')} title={t('这个标签属于')} value={library ? kindOf(library.kinds, tag) ?? '' : ''} className={`h-9 rounded-md border border-input bg-background px-2 text-sm ${focus}`} onChange={event => void sort(event.target.value)}><option value="">{t('其他')}</option>{Object.entries(tagKinds).map(([kind, name]) => <option key={kind} value={kind}>{t(name)}</option>)}</select>}{!!here.length && controls}</div>{chips}
       <div className="mt-4">{shown.length ? <Items items={shown.slice(0, limit)} folders={folders} place /> : <Empty />}</div>
       {shown.length > limit && <div className="mt-4 text-center"><Button type="button" variant="outline" onClick={() => setLimit(value => value + PAGE)}>{t('再看 {0} 条', Math.min(PAGE, shown.length - limit))}</Button></div>}</>;
   }
@@ -146,7 +152,7 @@ export default function Collection() {
           <Button type="button" variant="ghost" size="icon" className="ml-5 mt-1 text-muted-foreground" aria-label={t('新建文件夹')} title={t('新建文件夹')} onClick={() => setFolderForm({ parent: folder?.id ?? null })}><FolderPlus size={18} /></Button></>}
       </div></nav>
       <div className="min-w-0 px-4 py-6 sm:px-6">{page()}
-        {selected && !code && !graph && !query && <SelectionBar count={selected.size} total={visible.length} folders={folders} tags={[...new Set(live.flatMap(item => item.tags))]} archived={inArchive} busy={busy} all={all} close={() => setSelected(null)}
+        {selected && !code && !graph && !query && <SelectionBar count={selected.size} total={visible.length} folders={folders} tags={groupTags(library?.kinds ?? {}, [...new Set(live.flatMap(item => item.tags))]).flatMap(group => group.tags)} archived={inArchive} busy={busy} all={all} close={() => setSelected(null)}
           move={target => void tidy([...selected], { folder_id: target }, '移动了 {0} 条。')} tag={added => void tidy([...selected], { add_tags: added }, '给 {0} 条加了标签。')} archive={() => void tidy([...selected], { archived: !inArchive }, inArchive ? '恢复了 {0} 条。' : '归档了 {0} 条。')} />}
       </div>
     </div>

@@ -60,7 +60,7 @@ Weave 提供基于 **Streamable HTTP（无状态 JSON-RPC 2.0）** 的 MCP Serve
 | `practice_import_history` | 导入记录 | `import_id?` | 不传列出历史导入；传入 `import_id` 返回该次导入的新增与前后变更明细。 |
 | `practice_export` | 导出题库 | `set_ids?: string[]` | 导出指定题库（默认全部）的完整 Markdown（含参考稿、练习记录及已归档内容）。 |
 | `moments_list` | 查看闪光点 | `from?`, `to?` (`YYYY-MM-DD`), `kind?` (`rough`\|`decision`\|`surprise`\|`told`\|`curious`\|`other`), `search?`, `limit?` (1–300, 默认 100), `offset?` | 按日期倒序返回私人记录和每月回想。做过的决定带着回头看的结果 `look_back`、补充 `look_back_note` 和以前的几次 `look_back_past`。没填的内容不会返回；`forgot`（想不起来）和 `absent`（这个月没遇到）都不等于“没有”。 |
-| `collection_tree` | 查看收集目录 | 无 | 文件夹大纲（`id`、名字、放什么的说明、条数）、待整理的条数和用过的标签。 |
+| `collection_tree` | 查看收集目录 | 无 | 文件夹大纲（`id`、名字、放什么的说明、条数）、待整理的条数和用过的标签（按画风、题材、颜色光线、时节、类型分组）。 |
 | `collection_search` | 搜索收集 | `query?`, `folder?`, `tag?`, `only?` (`unfiled`\|`archived`), `limit?` (1–30, 默认 8), `offset?` | 按意思和按字一起找，返回编号、标题、简介、位置和页面链接 `page`。`folder` 只把里面的内容往前排，不会漏掉别处的。不写 `query` 时从新到旧列出：全部、某个文件夹或标签的，`only` 可以只看待整理或已归档的。 |
 | `collection_get` | 查看收集内容 | `codes` (必填，1–3 个), `pictures?`, `body_from?` | 返回全文、画面描述、来源和相近的内容。`pictures=true` 时连图片一起返回（最多 4 张小图），AI 能直接看。全文每次最多 2 万字，后面的用 `body_from` 接着读。 |
 
@@ -84,8 +84,9 @@ Weave 提供基于 **Streamable HTTP（无状态 JSON-RPC 2.0）** 的 MCP Serve
 | `practice_update_attempt` | 修改练习记录 | `question` (必填), `attempt_id` (必填), `rating?`, `note?`, `hidden?` | 修改历史练习的评级/备注，或隐藏/恢复该条记录。 |
 | `practice_set_goal` | 设置每日目标 | `goal` (整数 1–500, 必填) | 设置每日练习目标题数。 |
 | `moments_add` | 记一条闪光点 | `text` (必填, ≤10000 字), `kind?`, `context?`, `hard?`, `did?`, `later?`, `care?` | 用用户自己的话新增一条，页面上会标明由 AI 记录。只在用户要求时调用，用户没说的内容不要填。 |
-| `collection_save` | 收一条或修改 | `title`, `summary?`, `folder?`, `tags?`, `picture?`, `liked?`, `url?`, `image_url?`, `origin?`, `body?`, `collected_on?`, `related?`；修改时加 `code`，归档或恢复用 `archived` | 只在用户要求时调用。同一个链接不会存两次，会返回原来那条和 `already_saved`。新链接会自动带上网页的封面，没写的标题和简介也从网页取；`image_url` 可以另外指定网上的一张图。图片取不到时内容照样存好，原因写在 `picture_problem`。没有图的会返回 `add_picture`，用户点开就能直接加图。移动已经放好的内容要用户同意（`owner_agreed`）。 |
+| `collection_save` | 收一条或修改 | `title`, `summary?`, `folder?`, `tags?`, `picture?`, `liked?`, `url?`, `image_url?`, `origin?`, `body?`, `add_body?`, `compared?`, `collected_on?`, `related?`；修改时加 `code`，归档或恢复用 `archived` | 只在用户要求时调用，由 AI 自己归类。新内容会先和已有的比对：有相近的就先不存，返回 `saved: false` 和 `similar`。同一个东西或同一组素材，用 `code` 加 `add_body`、`image_url` 或 `collection_upload` 并进那一条；只是相近，就带上 `compared=true` 存进同一个文件夹；都不合适就先建子文件夹。同一个链接不会存两次，会返回原来那条和 `already_saved`。新链接会自动带上网页的封面，没写的标题和简介也从网页取；`image_url` 可以另外指定网上的一张图。图片取不到时内容照样存好，原因写在 `picture_problem`。没有图的会返回 `add_picture`，用户点开就能直接加图。移动已经放好的内容要用户同意（`owner_agreed`）。 |
 | `collection_tidy` | 批量整理收集 | `codes` (必填，1–100 个), `folder?`, `add_tags?`, `archived?`, `owner_agreed?` | 一次移动、加标签、归档或恢复多条。移动已经放好的内容和归档要用户同意。有一个编号不存在就什么都不改；刚在别处改过的会跳过并列出来。 |
+| `collection_tags` | 给收集的标签分类 | `tags` (必填，`{tag, kind}` 1–100 个) | `kind`：`style` 画风、`subject` 题材、`colour` 颜色光线、`time` 时节、`form` 类型。存的时候有没分类的标签，会在 `tags_to_sort` 里提醒。 |
 | `collection_folder` | 新建或修改收集文件夹 | `name?`, `parent?`, `note?`, `folder?`, `archived?`, `owner_agreed?` | 可以自己建子文件夹；新建最上层的文件夹、移动、改名或收起要用户同意。只有空文件夹能收起（`archived=true`）。 |
 | `collection_upload` | 给收集内容传图 | `code` (必填) | 返回一次性的上传地址，30 分钟内有效，用 `PUT` 把图片文件发过去（10 MB 以内）。 |
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test from 'node:test';
-import { fuse, imageType, itemCode, itemNumber, rankByWords, searchWords, subtree, tagList, trail, urlKey, type Folder, type Searchable } from '../features/collection/domain.ts';
+import { fuse, groupTags, imageType, itemCode, itemNumber, rankByWords, searchWords, subtree, tagList, trail, urlKey, type Folder, type Searchable } from '../features/collection/domain.ts';
 import { isPublicAddress, previewLink, readPage } from '../features/collection/link-preview.ts';
 import { createSearchIndex } from '../features/collection/search-index.ts';
 import { CollectionService, type ImageStore } from '../features/collection/service.ts';
@@ -20,7 +20,7 @@ class SqlStatement implements Statement {
 }
 class TestDatabase implements PracticeDatabase {
   raw = new DatabaseSync(':memory:');
-  constructor() { for (const name of ['0023_mcp_oauth', '0030_collection']) this.raw.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8')); }
+  constructor() { for (const name of ['0023_mcp_oauth', '0030_collection', '0031_collection_tag_kinds']) this.raw.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8')); }
   prepare(sql: string) { return new SqlStatement(this.raw, sql); }
   /** All or nothing, as D1 does it. Like D1, it also hands back the rows of RETURNING. */
   async batch(statements: Statement[]) {
@@ -232,7 +232,7 @@ test('the connector files, finds, protects the tree and takes a picture', () => 
   assert.match((await tool('collection_save', { code: 'C0001', folder: '杂项' })).error, /owner_agreed/u);
   assert.equal((await tool('collection_save', { code: 'C0001', folder: '杂项', owner_agreed: true })).item.folder, '杂项');
   assert.equal((await tool('collection_save', { code: 'C0001', liked: '配色' })).item.liked, '配色');
-  const tree = await tool('collection_tree'); assert.deepEqual([tree.folders[0].folders[0].note, tree.folders[1].items, tree.tags], ['手绘感', 1, { 撞色: 1 }]);
+  const tree = await tool('collection_tree'); assert.deepEqual([tree.folders[0].folders[0].note, tree.folders[1].items, tree.tags], ['手绘感', 1, { not_sorted: { 撞色: 1 } }]);
   const found = await tool('collection_search', { query: 'a cat' }); assert.deepEqual([found.items[0].page, found.items[0].found_by, 'body' in found.items[0]], [`${site}/console/collection/C0001`, ['meaning'], false]);
   assert.equal((await tool('collection_search', { folder: '杂项' })).total, 1); assert.equal((await tool('collection_search', {})).total, 1); assert.match((await tool('collection_search', { query: 'x', folder: '没有' })).error, /目录/u);
   assert.equal((await tool('collection_get', { codes: ['C0001'] })).items[0].picture, '黑猫坐在栏杆上');
@@ -342,4 +342,29 @@ test('reading a link checks every redirect and does without a broken cover', asy
   assert.deepEqual(await read('https://svg.com/'), { title: 'S', summary: '', image: null }); assert.equal((await read('https://sjis.com/')).title, '猫');
   for (const bad of ['https://trap.com/', 'https://loop.com/', 'https://file.com/', 'https://gone.com/', 'http://localhost/']) await assert.rejects(read(bad), status(422), bad);
   assert.ok(!asked.some(address => /169|10\.0|localhost/u.test(address)));
+});
+
+test('tags are sorted by what they are about, whatever their case, and the connector asks for new ones', async () => {
+  const { env, service } = make(), tool = connect(env);
+  const saved = await tool('collection_save', { title: '黑猫', tags: ['猫', 'Print', '新'] }); assert.deepEqual(saved.tags_to_sort, ['猫', 'Print', '新']);
+  assert.equal((await tool('collection_tags', { tags: [{ tag: '猫', kind: 'subject' }, { tag: 'print', kind: 'colour' }] })).sorted, 2);
+  assert.equal((await tool('collection_tags', { tags: [{ tag: 'PRINT', kind: 'style' }] })).error, '');
+  assert.deepEqual((await tool('collection_tree')).tags, { style: { Print: 1 }, subject: { 猫: 1 }, not_sorted: { 新: 1 } });
+  assert.deepEqual((await tool('collection_tidy', { codes: ['C0001'], add_tags: ['猫', '夜景'] })).tags_to_sort, ['夜景']);
+  assert.deepEqual(groupTags(await service.kinds(), ['constructor', '猫']).map(group => group.kind), ['subject', null]);
+  await service.sortTags({ tags: [{ tag: '猫', kind: '' }] }); assert.deepEqual(await service.kinds(), { print: 'style' });
+  for (const bad of [undefined, [], [null], [{ tag: '猫', kind: 'toString' }], [{ tag: '', kind: 'style' }], [{ tag: '猫' }]]) await assert.rejects(service.sortTags({ tags: bad }), PracticeError);
+  assert.deepEqual(await service.kinds(), { print: 'style' });
+});
+
+test('the connector compares before it saves, and adds to an item that is the same set', async () => {
+  const { env, service } = make(), tool = connect(env);
+  await service.saveFolder({ id: 'f', name: '插画' });
+  assert.equal((await tool('collection_save', { title: '黑猫', picture: '一只猫', body: '第一段', folder: '插画' })).item.code, 'C0001');
+  const held = await tool('collection_save', { title: '白猫', picture: '一只猫' });
+  assert.deepEqual([held.saved, held.similar.map((item: { code: string; folder: string }) => [item.code, item.folder]), (await service.list()).items.length], [false, [['C0001', '插画']], 1]);
+  assert.equal((await tool('collection_save', { title: '钓鱼的湖' })).item.code, 'C0002');
+  assert.equal((await tool('collection_save', { title: '白猫', folder: '插画', compared: true })).item.folder, '插画');
+  assert.equal((await tool('collection_save', { code: 'C0001', add_body: ' 第二段 ' })).error, ''); assert.equal((await service.get(1)).body, '第一段\n\n第二段');
+  for (const bad of [{ title: 'x', add_body: 'y' }, { code: 'C0001', add_body: 'y', body: 'z' }, { code: 'C0001', add_body: ' ' }]) assert.match((await tool('collection_save', bad)).error, /add_body/u);
 });
