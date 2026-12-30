@@ -3,12 +3,20 @@ import { displayCode, displayCodeList, fluentProgress, isDeepDive, parseCodeList
 import { exportMarkdown } from '../practice/export.ts';
 import { importInstructions } from '../practice/import-format.ts';
 import type { PracticeService } from '../practice/service.ts';
+import type { CollectionEnv } from '../collection/env.ts';
 
 type Args = Record<string, unknown>;
+/** What a tool needs beyond the database: the Worker's bindings, and the site's address for links to its pages. */
+export type ToolContext = { env: CollectionEnv; origin: string };
+/** An answer that also carries pictures for the model to look at. */
+export class PictureAnswer {
+  data: unknown; pictures: { type: string; data: string }[];
+  constructor(data: unknown, pictures: { type: string; data: string }[]) { this.data = data; this.pictures = pictures; }
+}
 export type Tool = {
   name: string; title: string; description: string; inputSchema: Record<string, unknown>;
   annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint?: boolean; openWorldHint: boolean };
-  run(service: PracticeService, args: Args): Promise<unknown>;
+  run(service: PracticeService, args: Args, context: ToolContext): Promise<unknown>;
 };
 
 export const str = (description: string, extra: Record<string, unknown> = {}) => ({ type: 'string', description, ...extra });

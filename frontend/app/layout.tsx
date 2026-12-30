@@ -1,4 +1,6 @@
+import { cookies } from 'next/headers';
 import { LanguageProvider } from '../shared/i18n/LanguageProvider';
+import { isLanguage, languageCookie } from '../shared/i18n/messages';
 import { DemoBadge } from '../components/DemoBadge';
 import DemoTour from '../features/demo/ui/DemoTour';
 import Guestbook from '../features/demo/ui/Guestbook';
@@ -13,6 +15,8 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, statusBarStyle: 'black-translucent', title: 'Weave' },
 };
 
-export default function Layout({ children }: { children: React.ReactNode }) {
-  return <html lang={demoMode ? 'ja' : 'en'} className={demoMode ? 'demo-site' : undefined}><body><LanguageProvider>{demoMode && <DemoBadge />}{children}{demoMode && <DemoTour />}{demoMode && <Guestbook />}</LanguageProvider></body></html>;
+export default async function Layout({ children }: { children: React.ReactNode }) {
+  const saved = (await cookies()).get(languageCookie)?.value, language = isLanguage(saved) ? saved : demoMode ? 'ja' : 'en';
+  // The Console's palette script marks <html> before React starts, hence suppressHydrationWarning.
+  return <html suppressHydrationWarning lang={language} className={demoMode ? 'demo-site' : undefined}><body><LanguageProvider initial={language}>{demoMode && <DemoBadge />}{children}{demoMode && <DemoTour />}{demoMode && <Guestbook />}</LanguageProvider></body></html>;
 }

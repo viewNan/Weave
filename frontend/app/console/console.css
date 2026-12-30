@@ -1,4 +1,75 @@
-.console-root {
+/* Colours. Each palette sets a neutral hue and strength (--nh, --ns) and a primary; the surfaces below step apart in
+   lightness so that the menu, the page, a hovered row, a chosen row and a dividing line never look alike.
+   tests/appearance.test.ts checks that text stays readable in every palette. */
+.console-root, .palette-sample {
+  --nh: 212; --ns: 22%;
+  --background: 0 0% 100%;
+  --foreground: var(--nh) 10% 11%;
+  --primary: 212 74% 38%;
+  --primary-foreground: 0 0% 100%;
+  --muted: var(--nh) var(--ns) 96.5%;
+  --muted-foreground: var(--nh) 6% 40%;
+  --accent: var(--nh) var(--ns) 92.5%;
+  --border: var(--nh) var(--ns) 87%;
+  --input: var(--nh) var(--ns) 78%;
+  --sidebar-background: var(--nh) var(--ns) 94.5%;
+  --sidebar-foreground: var(--nh) 8% 28%;
+  --sidebar-accent: var(--nh) var(--ns) 87.5%;
+  --destructive: 0 70% 42%;
+  --card: var(--background); --card-foreground: var(--foreground);
+  --card-tint: var(--card); --ai: var(--foreground); --ai-soft: var(--accent);
+  --secondary: var(--accent); --secondary-foreground: var(--foreground); --accent-foreground: var(--foreground);
+  --sidebar-accent-foreground: var(--foreground);
+  --ring: var(--primary);
+}
+/* A palette is a pair: the menu has one colour, the buttons and marks another. The ones above and below differ in both. */
+html[data-palette="clay"] .console-root, .palette-sample[data-palette="clay"] { --nh: 38; --ns: 30%; --primary: 16 58% 43%; --background: 42 50% 99%; }
+html[data-palette="wine"] .console-root, .palette-sample[data-palette="wine"] { --nh: 18; --ns: 34%; --primary: 344 62% 31%; --background: 24 60% 99%; --sidebar-background: 14 42% 91.5%; --sidebar-accent: 10 38% 84%; }
+/* Dark menus. Everything inside the menu takes its colours from the second block. */
+html[data-palette="navy"] .console-root, .palette-sample[data-palette="navy"] { --nh: 220; --ns: 20%; --primary: 10 66% 45%; --sidebar-background: 222 42% 17%; --sidebar-foreground: 218 28% 82%; --sidebar-accent: 221 34% 28%; --sidebar-accent-foreground: 0 0% 100%; }
+html[data-palette="navy"] .console-sidebar { --foreground: 0 0% 100%; --muted-foreground: 218 22% 68%; --border: 221 30% 32%; --input: 221 28% 40%; --accent: 221 34% 28%; }
+html[data-palette="pine"] .console-root, .palette-sample[data-palette="pine"] { --nh: 60; --ns: 16%; --primary: 30 78% 34%; --background: 48 50% 98.8%; --sidebar-background: 160 38% 15%; --sidebar-foreground: 110 14% 82%; --sidebar-accent: 158 28% 25%; --sidebar-accent-foreground: 0 0% 100%; }
+html[data-palette="pine"] .console-sidebar { --foreground: 0 0% 100%; --muted-foreground: 130 12% 67%; --border: 158 24% 29%; --input: 158 20% 38%; --accent: 158 28% 25%; }
+/* Morandi: greyed colours in pairs on warm paper, with a menu deep enough to be a colour of its own. */
+html[data-palette="dusk"] .console-root, .palette-sample[data-palette="dusk"], 
+html[data-palette="sage"] .console-root, .palette-sample[data-palette="sage"], 
+html[data-palette="rose"] .console-root, .palette-sample[data-palette="rose"], 
+html[data-palette="mauve"] .console-root, .palette-sample[data-palette="mauve"], 
+html[data-palette="tea"] .console-root, .palette-sample[data-palette="tea"], 
+html[data-palette="celadon"] .console-root, .palette-sample[data-palette="celadon"] {
+  --background: 42 38% 98.3%; --muted: var(--nh) var(--ns) 94.5%; --accent: var(--nh) var(--ns) 89.5%; --border: var(--nh) var(--ns) 83%; --input: var(--nh) var(--ns) 72%;
+  --muted-foreground: var(--nh) 10% 32%; --sidebar-background: var(--nh) var(--ns) 82%; --sidebar-accent: var(--nh) var(--ns) 73.5%; --sidebar-foreground: var(--nh) 16% 19%;
+}
+html[data-palette="dusk"] .console-root, .palette-sample[data-palette="dusk"] { --nh: 207; --ns: 24%; --primary: 14 42% 42%; }
+html[data-palette="sage"] .console-root, .palette-sample[data-palette="sage"] { --nh: 92; --ns: 18%; --primary: 98 26% 25%; }
+html[data-palette="rose"] .console-root, .palette-sample[data-palette="rose"] { --nh: 9; --ns: 34%; --primary: 348 32% 34%; }
+html[data-palette="mauve"] .console-root, .palette-sample[data-palette="mauve"] { --nh: 262; --ns: 19%; --primary: 282 26% 33%; }
+html[data-palette="tea"] .console-root, .palette-sample[data-palette="tea"] { --nh: 31; --ns: 32%; --primary: 182 34% 26%; }
+html[data-palette="celadon"] .console-root, .palette-sample[data-palette="celadon"] { --nh: 166; --ns: 18%; --primary: 354 33% 42%; }
+/* Two themes with a canvas, a menu and cards at three depths. On trial since 2026-12-31. */
+html[data-palette="paper"] .console-root, .palette-sample[data-palette="paper"] { --background: 43 28% 95.1%; --foreground: 40 9% 12.5%; --card: 0 0% 100.0%; --primary: 161 33% 26.5%; --muted: 44 26% 91.6%; --muted-foreground: 42 7% 37.8%; --accent: 150 17% 91.0%; --border: 42 15% 86.7%; --input: 42 14% 76.3%; --card-tint: 40 37% 96.9%; --sidebar-background: 44 26% 91.6%; --sidebar-foreground: 40 9% 26.7%; --sidebar-accent: 144 17% 88.2%; --ai: 25 72% 35.5%; --ai-soft: 27 83% 95.3%; }
+html[data-palette="planet"] .console-root, .palette-sample[data-palette="planet"] { --background: 222 25% 7.8%; --foreground: 225 29% 94.5%; --card: 225 28% 14.1%; --primary: 224 80% 68.0%; --muted: 223 29% 12.2%; --primary-foreground: 222 25% 7.8%; --muted-foreground: 223 14% 61.2%; --accent: 223 33% 17.5%; --border: 225 19% 20.4%; --input: 223 19% 31.6%; --card-tint: 223 29% 12.2%; --sidebar-background: 223 26% 10.6%; --sidebar-foreground: 222 20% 77.1%; --sidebar-accent: 224 31% 20.6%; --destructive: 0 85% 72%; --ai: 37 87% 60.6%; --ai-soft: 32 20% 16.3%; }
+/* Buttons and chosen tabs are a soft patch with coloured words, windows have the colour of cards, and the canvas has a faint texture. */
+html:is([data-palette="paper"], [data-palette="planet"]) .console-root .bg-primary.text-primary-foreground { background-color: hsl(var(--accent)); color: hsl(var(--primary)); }
+html:is([data-palette="paper"], [data-palette="planet"]) .console-root button.bg-primary.text-primary-foreground:hover { background-color: hsl(var(--sidebar-accent)); }
+html:is([data-palette="paper"], [data-palette="planet"]) dialog.console-root { --background: var(--card); }
+html[data-palette="paper"] .console-main { background-image: radial-gradient(rgb(45 42 36 / 5%) 1px, transparent 0); background-size: 16px 16px; }
+html[data-palette="planet"] .console-main { background-image: radial-gradient(circle at 50% 0%, rgb(108 142 239 / 9%), transparent 55%); }
+/* Lines without a colour of their own would stay a cold light grey. No weight, so any class still wins. */
+:where(html:is([data-palette="paper"], [data-palette="planet"]) .console-root) * { border-color: hsl(var(--border)); }
+/* Fixed colours that are written for a light page. */
+html[data-palette="planet"] .console-root img[src$="/favicon.ico"] { background: #fff; }
+html[data-palette="planet"] .console-root { color-scheme: dark; }
+html[data-palette="planet"] .console-root :is(.text-red-600, .text-red-700) { color: #f8938f; }
+html[data-palette="planet"] .console-root :is(.text-emerald-700, .text-emerald-800) { color: #6fd3a8; }
+html[data-palette="planet"] .console-root :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900, .text-orange-800) { color: #f2b043; }
+html[data-palette="planet"] .console-root .text-violet-800 { color: #b9aef5; }
+html[data-palette="planet"] .console-root :is(.bg-amber-100, .bg-amber-200, .bg-orange-50) { background-color: #322a21; }
+html[data-palette="planet"] .console-root .bg-emerald-50 { background-color: #17302a; }
+html[data-palette="planet"] .console-root .bg-violet-50 { background-color: #26233d; }
+html[data-palette="planet"] .console-root :is(.border-violet-200, .border-orange-200, .border-emerald-200) { border-color: hsl(var(--input)); }
+/* The colours the Console had until 2026-12-30, value for value. */
+html[data-palette="classic"] .console-root, .palette-sample[data-palette="classic"] {
   --background: 0 0% 100%;
   --foreground: 222.2 84% 4.9%;
   --card: 0 0% 100%;
@@ -26,9 +97,9 @@
   --sidebar-accent-foreground: 240 5.9% 10%;
   --sidebar-border: 220 13% 91%;
   --sidebar-ring: 217.2 91.2% 59.8%;
-  background: hsl(var(--background));
-  color: hsl(var(--foreground));
 }
+
+.console-root { background: hsl(var(--background)); color: hsl(var(--foreground)); }
 
 /* Keep legacy homepage `main` rules outside the Console shell. */
 .console-root {
@@ -45,7 +116,16 @@
   overscroll-behavior: contain;
 }
 
+/* A window over the page takes the scrolling; the page behind it stays where it is. */
+.console-root > main:has(dialog.console-root[open]) { overflow: hidden; }
+
 .console-backdrop { display: none; }
+
+/* On a wide screen the page is a sheet lying on the menu's colour. */
+@media (min-width: 768px) {
+  .console-shell { background: hsl(var(--sidebar-background)); }
+  .console-shell > main { height: calc(100% - 12px); margin: 6px 6px 6px 0; border: 1px solid hsl(var(--border)); border-radius: 8px; }
+}
 
 @media (max-width: 767px) {
   .console-sidebar {
@@ -58,4 +138,19 @@
   }
   .console-sidebar[data-open="true"] { transform: translateX(0); box-shadow: 12px 0 30px rgb(0 0 0 / .12); }
   .console-backdrop[data-open="true"] { display: block; position: fixed; inset: 0; z-index: 20; border: 0; background: rgb(0 0 0 / .35); }
+}
+
+/* Chinese and Japanese characters fill their whole box, so sizes and weights chosen for Latin letters look larger, darker and flatter.
+   Here they get one family for text and figures, a step less size (from md up) and weight, and a little air. Classes only: anything set on
+   .console-root itself would reach Moments, which has its own type. */
+.console-root:lang(zh), .console-root:lang(zh) .font-sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
+.console-root:lang(ja), .console-root:lang(ja) .font-sans { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif; }
+.console-root:is(:lang(zh), :lang(ja)) :is(.font-medium, .font-semibold) { font-weight: 500; }
+.console-root:is(:lang(zh), :lang(ja)) :is(h1, .text-2xl).font-semibold { font-weight: 600; }
+.console-root:is(:lang(zh), :lang(ja)) :is(.text-sm, .text-xs, .text-\[13px\]) { letter-spacing: .02em; }
+.console-root:is(:lang(zh), :lang(ja)) :is(.text-base, .tracking-tight) { letter-spacing: .01em; }
+@media (min-width: 768px) {
+  .console-root:is(:lang(zh), :lang(ja)) :is(.text-sm, .md\:text-sm) { font-size: 13px; }
+  .console-root:is(:lang(zh), :lang(ja)) .text-\[13px\] { font-size: 12.5px; }
+  .console-root:is(:lang(zh), :lang(ja)) .text-base { font-size: 15px; }
 }

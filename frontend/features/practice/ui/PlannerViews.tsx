@@ -43,40 +43,40 @@ export function TodayPanel({ data, items, groups, busy, onStart, onMutate, onPla
   const interviewRow = (interview: PracticeInterview) => { const list: PracticeItem[] = interview.company_id ? data.companyItems.filter(row => row.company_id === interview.company_id) : parseCodeList(interview.source, items).matched;
     const days = daysBetween(today, interview.day), urgent = days <= 2;
     const open = list.filter(item => fluentProgress(item).status !== 'passed').length;
-    const detail = [interview.stage, list.length ? t('{0} 题未过（共 {1} 题）', open, list.length) : ''].filter(Boolean).join('、');
-    return <div key={interview.id} className="flex items-center gap-3 px-3 py-2.5">
-      <div title={interview.day} className={`flex w-10 shrink-0 flex-col items-center leading-none tabular-nums ${urgent ? 'text-red-600' : 'text-foreground'}`}>
-        {days === 0 ? <span className="text-base font-semibold">{t('今天')}</span> : <><span className="text-2xl font-semibold">{days}</span><span className="mt-1 text-[11px] text-muted-foreground">{t('天后')}</span></>}
+    const detail = [interview.stage, list.length ? t('{0} 题未通过（共 {1} 题）', open, list.length) : ''].filter(Boolean).join('、');
+    return <div key={interview.id} className="flex items-center gap-4 py-3.5">
+      <div title={interview.day} className={`flex w-14 shrink-0 items-baseline gap-1 leading-none tabular-nums ${urgent ? 'text-red-600' : 'text-foreground'}`}>
+        {days === 0 ? <span className="text-lg font-semibold">{t('今天')}</span> : <><span className="text-[32px] font-semibold tracking-tight">{days}</span><span className="whitespace-nowrap text-xs text-muted-foreground">{t('天后')}</span></>}
       </div>
       <button type="button" className="min-w-0 flex-1 text-left" title={t('编辑面试：{0}', interview.company)} disabled={busy} onClick={() => onInterview(interview)}>
-        <span className="block truncate text-sm font-medium">{interview.company}</span>
-        {detail && <span className="block truncate text-xs text-muted-foreground">{detail}</span>}
+        <span className="block truncate text-base font-semibold">{interview.company}</span>
+        {detail && <span className="block truncate text-[13px] text-muted-foreground">{detail}</span>}
       </button>
-      <Button variant="outline" className="h-9 shrink-0" disabled={busy || !list.length} onClick={() => onStart(list.filter(item => fluentProgress(item).status !== 'passed').length ? list.filter(item => fluentProgress(item).status !== 'passed') : list, interview.company_id ?? undefined)}><Play size={14}/>{t('冲刺')}</Button>
+      <Button variant="outline" className="shrink-0" disabled={busy || !list.length} onClick={() => onStart(list.filter(item => fluentProgress(item).status !== 'passed').length ? list.filter(item => fluentProgress(item).status !== 'passed') : list, interview.company_id ?? undefined)}><Play size={14}/>{t('冲刺')}</Button>
     </div>; };
   const planRow = (plan: PracticePlan) => { const list = planItems(plan, items, groups), late = plan.day < today;
-    return <div key={plan.id} className="flex items-center gap-3 rounded-md px-3 py-1.5 hover:bg-background">
-      <div className="flex w-10 shrink-0 justify-center"><DoneBox plan={plan} busy={busy} onMutate={onMutate}/></div>
+    return <div key={plan.id} className="flex items-center gap-3 py-2">
+      <div className="flex w-6 shrink-0 justify-start"><DoneBox plan={plan} busy={busy} onMutate={onMutate}/></div>
       <span className="min-w-0 flex-1 truncate text-sm">{plan.title}</span>
       {/* An overdue tag is also the one-click way to bring the plan back to today. */}
       {late ? <button type="button" className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium tabular-nums text-amber-900 hover:bg-amber-200" title={t('顺延到今天')} disabled={busy} onClick={() => void onMutate({ action: 'plan', mode: 'move', id: plan.id, day: today })}>{countdown(today, plan.day)}</button>
         : plan.day > today && <span title={plan.day} className="shrink-0 text-xs tabular-nums text-muted-foreground">{countdown(today, plan.day)}</span>}
-      <Button variant="outline" className="h-9 shrink-0 px-3" data-tour="start" aria-label={t('开始')} disabled={busy || !list.length} onClick={() => onStart(list)}><Play size={14}/><span className="hidden sm:inline">{t('开始')}</span></Button>
+      <Button variant="outline" className="shrink-0" data-tour="start" aria-label={t('开始')} disabled={busy || !list.length} onClick={() => onStart(list)}><Play size={14}/><span className="hidden sm:inline">{t('开始')}</span></Button>
       <PlanMenu plan={plan} today={today} busy={busy} onMutate={onMutate} onCopy={() => onCopy(aiPrompt(t('请用日语按下面的顺序逐题面试我：每次只问一题，等我回答后再问下一题。'), list))}/>
     </div>; };
-  // Interviews form one white deadline block; plans are a plain checklist on the tray, so the two read differently by shape.
-  return <section aria-label={t('今日安排')} className="!mb-6 rounded-xl border border-slate-300 bg-muted p-2">
-    <div className="flex items-center gap-1">
-      <Button variant="ghost" className="h-9 shrink-0 gap-1 whitespace-nowrap px-2 text-sm font-semibold" aria-expanded={!collapsed} onClick={toggle}>{collapsed ? <ChevronRight size={15}/> : <ChevronDown size={15}/>}{t('今日安排')}
+  // Interviews carry a large numeral and plans a checkbox, so the two lists read differently by shape.
+  return <section aria-label={t('今日安排')} className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6 sm:py-7">
+    <div className="mb-3 flex items-center gap-1">
+      <Button variant="ghost" className="-ml-2 shrink-0 gap-1.5 whitespace-nowrap !px-2 !text-lg !font-semibold" aria-expanded={!collapsed} onClick={toggle}>{collapsed ? <ChevronRight size={15}/> : <ChevronDown size={15}/>}{t('今日安排')}
         {collapsed && (near.length + due.length) > 0 && <span className="text-xs font-normal text-muted-foreground">{near.length + due.length}</span>}</Button>
-      <Button variant="ghost" className="ml-auto h-9 whitespace-nowrap px-2 text-xs text-muted-foreground" aria-label={t('规划复习')} title={t('规划复习')} disabled={busy} onClick={onPlan}><CalendarPlus size={14}/><span className="hidden sm:inline">{t('规划复习')}</span></Button>
-      <Button variant="ghost" className="h-9 whitespace-nowrap px-2 text-xs text-muted-foreground" aria-label={t('添加面试')} title={t('添加面试')} disabled={busy} onClick={() => onInterview()}><Plus size={14}/><span className="hidden sm:inline">{t('添加面试')}</span></Button>
+      <Button variant="ghost" className="ml-auto whitespace-nowrap text-muted-foreground" aria-label={t('规划复习')} title={t('规划复习')} disabled={busy} onClick={onPlan}><CalendarPlus size={14}/><span className="hidden sm:inline">{t('规划复习')}</span></Button>
+      <Button variant="ghost" className="whitespace-nowrap text-muted-foreground" aria-label={t('添加面试')} title={t('添加面试')} disabled={busy} onClick={() => onInterview()}><Plus size={14}/><span className="hidden sm:inline">{t('添加面试')}</span></Button>
     </div>
     {!collapsed && <>
-      {shownInterviews.length > 0 && <div className="mt-1 divide-y rounded-lg border bg-background">{shownInterviews.map(interviewRow)}</div>}
-      {shownPlans.length > 0 && <div className="mt-1.5">{shownPlans.map(planRow)}</div>}
-      {!near.length && !due.length && !more && <p className="px-3 py-1.5 text-sm text-muted-foreground">{t('今天没有安排。')}</p>}
-      {later && <button type="button" className="mt-1 block w-full rounded-md px-3 py-1.5 text-left text-xs text-muted-foreground hover:bg-background" aria-expanded={more} onClick={() => setMore(!more)}>{more ? t('收起') : t('之后还有 {0}', later)}</button>}
+      {shownInterviews.length > 0 && <div className="divide-y border-y">{shownInterviews.map(interviewRow)}</div>}
+      {shownPlans.length > 0 && <div className={`divide-y border-b ${shownInterviews.length ? 'mt-7 border-t' : 'border-t'}`}>{shownPlans.map(planRow)}</div>}
+      {!near.length && !due.length && !more && <p className="border-t py-4 text-sm text-muted-foreground">{t('今天没有安排。')}</p>}
+      {later && <button type="button" className="mt-2 block w-full rounded-md py-2 text-left text-[13px] text-muted-foreground hover:text-foreground" aria-expanded={more} onClick={() => setMore(!more)}>{more ? t('收起') : t('之后还有 {0}', later)}</button>}
     </>}
   </section>;
 }
@@ -91,7 +91,7 @@ function DoneBox({ plan, busy, onMutate }: { plan: PracticePlan; busy: boolean; 
 function PlanMenu({ plan, today, busy, onMutate, onCopy }: { plan: PracticePlan; today: string; busy: boolean; onMutate: Mutate; onCopy: () => void }) {
   const { t } = useLanguage();
   const move = (day: string) => void onMutate({ action: 'plan', mode: 'move', id: plan.id, day });
-  return <DropdownMenu label={t('更多：{0}', plan.title)} disabled={busy} triggerClassName="h-9 w-9 shrink-0 border-transparent !bg-transparent px-0 hover:!bg-background" trigger={<Ellipsis size={16}/>}>{close => <>
+  return <DropdownMenu label={t('更多：{0}', plan.title)} disabled={busy} triggerClassName="w-10 shrink-0 !border-transparent !bg-transparent !px-0 hover:!bg-accent md:w-8" trigger={<Ellipsis size={16}/>}>{close => <>
     <DropdownMenuItem onClick={() => { close(); onCopy(); }}><Copy size={14}/>{t('复制题单给 AI')}</DropdownMenuItem>
     {plan.day < today && <DropdownMenuItem onClick={() => { close(); move(today); }}>{t('顺延到今天')}</DropdownMenuItem>}
     {quickDays.map(([offset, label, moveLabel]) => <DropdownMenuItem key={label} onClick={() => { close(); move(addDays(today, offset)); }}>{t(moveLabel)}</DropdownMenuItem>)}

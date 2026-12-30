@@ -28,6 +28,11 @@
     // Optional: bind the demo site's database here to review its letters at /console/guestbook (docs/guestbook.md).
     // ,{ "binding": "DEMO_GUESTBOOK_DB", "database_name": "weave-demo", "database_id": "00000000-0000-0000-0000-000000000000" }
   ],
+  // Optional: pictures and search by meaning for /console/collection. Create the bucket and the index first (docs/collection.md).
+  // "r2_buckets": [{ "binding": "COLLECTION_IMAGES", "bucket_name": "weave-collection" }],
+  // "images": { "binding": "COLLECTION_RESIZER" },
+  // "vectorize": [{ "binding": "COLLECTION_VECTORS", "index_name": "weave-collection" }],
+  // "ai": { "binding": "AI" },
   "env": {
     "preview": {
       "name": "weave-example-preview",

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Pencil, ChevronDown, Copy, Download, History, Import, ListChecks, Ellipsis, Play, Plus, Settings2, Target } from 'lucide-react';
+import { PageActions } from '../../../components/PageActions';
 import { Button } from '../../../components/ui/button';
 import { Card, CardContent } from '../../../components/ui/card';
 import { Checkbox } from '../../../components/ui/checkbox';
@@ -11,7 +12,7 @@ import { Input } from '../../../components/ui/input';
 import { Switch } from '../../../components/ui/switch';
 import { Textarea } from '../../../components/ui/textarea';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
-import { displayName, filterItems, isDeepDive, listItems, displayCode, displayCodeList, parseCodeList, ratingLabels, studyDay, type Rating, MAX_SCRIPT, nextStudyDayDelay, practiceQueue, type Attempt, type Dashboard, type PracticeInterview, type ImportChange, type PracticeGroup, type PracticeItem, type StatusFilter, type CompanyItem } from '../domain';
+import { displayName, filterItems, isDeepDive, listItems, displayCode, displayCodeList, parseCodeList, ratingLabels, studyDay, type Rating, MAX_SCRIPT, nextStudyDayDelay, practicedToday, practiceQueue, type Attempt, type Dashboard, type PracticeInterview, type ImportChange, type PracticeGroup, type PracticeItem, type StatusFilter, type CompanyItem } from '../domain';
 import { exportMarkdown, type PracticeExportSnapshot } from '../export';
 import { withSuggestedTypes } from '../question-types';
 import { unreachable } from '../../../shared/network';
@@ -21,7 +22,7 @@ import FocusMode from './FocusMode';
 import { TypeInput, useFieldEditor } from './ItemFields';
 import { itemBody, itemUpdateBody, type ItemChanges } from '../item-edit';
 import { ChangeList, ImportHistory } from './ImportViews';
-import { PracticeList, selectStyle } from './PracticeViews';
+import { GoalBar, PracticeList, selectStyle } from './PracticeViews';
 import StrategyDrawer from './StrategyDrawer';
 import { AddQuestions, CompanyDetail, CompanyList, SharedAnswer } from './CompanyViews';
 import { InterviewForm, PlannerContent, TodayPanel, type PlanPrefill } from './PlannerViews';
@@ -166,8 +167,7 @@ export default function PracticeWorkspace() {
   const templates = data?.templates ?? [], archivedTemplates = templates.filter(template => template.archived);
   const activeGroups = data?.groups.filter(group => !group.archived) ?? [];
   const activeItems = data?.items.filter(item => !item.archived && activeGroups.some(group => group.id === item.group_id)) ?? [];
-  // A company's own answer is practised apart from the shared one, so each answer counts once toward the goal.
-  const practiced = new Set([...activeItems, ...(data?.companyItems ?? [])].filter(item => item.today_count > 0).map(item => `${item.id}|${variantOf(item) ?? ''}`)).size;
+  const practiced = data ? practicedToday(data) : 0;
   // Import and management act on one set; default to the first selected one.
   const target = data?.sets.some(set => set.id === targetSetId) ? targetSetId : data?.setId ?? '';
   const targetPicker = data && data.sets.length > 1 && <label className="block space-y-2 text-sm"><span>{t('目标练习集')}</span><select className={`${selectStyle} w-full`} value={target} disabled={busy} onChange={event => { setTargetSetId(event.target.value); setPreview(null); }}>{data.sets.map(set => <option key={set.id} value={set.id}>{displayName(set.name, t)}</option>)}</select></label>;
@@ -290,51 +290,47 @@ export default function PracticeWorkspace() {
   const menuItems: [Modal, string, typeof Import][] = [['import', '导入', Import], ['imports', '导入记录', History], ['export', '导出', Download], ['manage', '管理分类与题库', Settings2], ['goal', '每日目标', Target]];
 
   const quickToast = toast && <div role="status" className="fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-md border bg-background px-4 py-2 text-xs shadow-md">{t('已记录 {0} · {1}', displayCode(data?.items.find(item => item.id === toast.itemId) ?? { code: '', question_number: 0 }), t(ratingLabels[toast.rating]))}<Button variant="ghost" className="h-8 px-2 text-xs" disabled={busy} onClick={() => void undoQuick()}>{t('撤销')}</Button></div>;
-  return <section className="mx-auto w-full max-w-5xl space-y-3 p-4 pb-24 sm:p-6 sm:pb-24">
+  return <section className="pb-24">
     <h1 className="sr-only">{t('练习清单')}</h1>
     {data && data.sets.length > 0 && <>
-      <header className="flex flex-wrap items-center gap-2">
-        <DropdownMenu label={t('选择练习集（可多选）')} align="start" className="min-w-0" triggerClassName="max-w-full" disabled={busy} trigger={<><span className="truncate">{setLabel.length > 1 ? t('{0} 等 {1} 个题库', setLabel[0], setLabel.length) : setLabel[0]}</span><ChevronDown size={14} className="shrink-0"/></>}>
+      <PageActions>
+        <DropdownMenu label={t('选择练习集（可多选）')} align="start" className="min-w-0" triggerClassName="max-w-[5.5rem] !border-transparent !px-2 sm:max-w-56" disabled={busy} trigger={<><span className="truncate">{setLabel.length > 1 ? t('{0} 等 {1} 个题库', setLabel[0], setLabel.length) : setLabel[0]}</span><ChevronDown size={14} className="shrink-0"/></>}>
           {() => data.sets.map(set => { const on = data.setIds.includes(set.id); return <label key={set.id} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-sm px-3 text-sm hover:bg-accent"><Checkbox checked={on} disabled={busy || (on && data.setIds.length === 1)} onChange={() => toggleSet(set.id)}/><span className="min-w-0 break-words">{displayName(set.name, t)}</span></label>; })}
         </DropdownMenu>
-        <span title={t('学习日 {0} · 日本时间 04:00 更新', data.day)} className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium tabular-nums ${goalMet ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'text-muted-foreground'}`}>{t('今日目标 {0}/{1}', practiced, data.dailyGoal)}</span>
-        <div className="ml-auto flex shrink-0 gap-2">
-          <Button variant="outline" className="h-11 px-3" aria-label={t('新增题目')} disabled={busy || !activeGroups.length} onClick={() => editItem()}><Plus size={16}/><span className="hidden sm:inline">{t('新增题目')}</span></Button>
-          <DropdownMenu label={t('更多')} disabled={busy} trigger={<Ellipsis size={18}/>}>{close => <>
+        <Button variant="outline" size="icon" aria-label={t('新增题目')} title={t('新增题目')} disabled={busy || !activeGroups.length} onClick={() => editItem()}><Plus size={16}/></Button>
+        <DropdownMenu label={t('更多')} disabled={busy} triggerClassName="w-10 !px-0 md:w-8" trigger={<Ellipsis size={17}/>}>{close => <>
             {menuItems.map(([key, label, Icon]) => <DropdownMenuItem key={key} onClick={() => { close(); openModal(key); }}><Icon size={15}/>{t(label)}</DropdownMenuItem>)}
             <DropdownMenuItem onClick={() => { close(); setSelected(selected ? null : new Set()); }}><ListChecks size={15}/>{t(selected ? '退出批量管理' : '批量管理')}</DropdownMenuItem>
           </>}</DropdownMenu>
-        </div>
-      </header>
+      </PageActions>
       {/* Underline tabs (DESIGN.md): one place per job, so the bank list no longer carries the day's plan or the companies. */}
-      <div role="tablist" aria-label={t('练习视图')} className="flex overflow-x-auto border-b">{tabs.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key}
-        className={`-mb-px min-h-11 shrink-0 border-b-2 px-4 text-sm ${tab === key ? 'border-foreground font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+      <div className="flex items-stretch border-b px-1 md:px-2"><div role="tablist" aria-label={t('练习视图')} className="flex min-w-0 overflow-x-auto">{tabs.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key}
+        className={`-mb-px min-h-11 shrink-0 border-b-2 px-3 text-sm md:min-h-10 md:px-2.5 ${tab === key ? 'border-primary font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
         onClick={() => changeTab(key)}>{t(label)}</button>)}</div>
-      {tab === 'bank' && <><div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Input className="h-11 w-full min-w-0 sm:w-44" aria-label={t('搜索编号、题目或要点')} placeholder={t('搜索')} value={search} onChange={event => setSearch(event.target.value)}/>
-          <select aria-label={t('筛选大分类')} className={`${selectStyle} w-full min-w-0 sm:w-48`} value={selectedCategory} onChange={event => setCategoryId(event.target.value)}>
+        <div title={t('学习日 {0} · 日本时间 04:00 更新', data.day)} className="ml-auto flex shrink-0 items-center gap-2.5 px-2 text-[13px] tabular-nums text-muted-foreground"><GoalBar done={practiced} goal={data.dailyGoal}/><span className={goalMet ? 'font-medium text-emerald-700' : ''}>{t('今日目标 {0}/{1}', practiced, data.dailyGoal)}</span></div></div>
+      {tab === 'bank' && <><div className="flex flex-wrap items-center gap-2 border-b px-3 py-2 md:px-4">
+          <Input className="w-full min-w-0 sm:!w-44" aria-label={t('搜索编号、题目或要点')} placeholder={t('搜索')} value={search} onChange={event => setSearch(event.target.value)}/>
+          <select aria-label={t('筛选大分类')} className={`${selectStyle} min-w-0 max-sm:flex-1 sm:w-48`} value={selectedCategory} onChange={event => setCategoryId(event.target.value)}>
             <option value="">{t('全部分类')}</option>
             {data.setIds.length > 1
               ? data.sets.filter(set => data.setIds.includes(set.id)).map(set => <optgroup key={set.id} label={displayName(set.name, t)}>{listGroups.filter(group => group.set_id === set.id).map(categoryOption)}</optgroup>)
               : listGroups.map(categoryOption)}
           </select>
           <select aria-label={t('筛选')} className={selectStyle} value={status} onChange={event => setStatus(event.target.value as StatusFilter)}><option value="all">{t('全部')}</option><option value="starred">{t('星标')}</option><option value="unfinished">{t('未满级')}</option></select>
-          {activeItems.some(item => isDeepDive(item.code)) && <label className="flex h-11 cursor-pointer items-center gap-2 text-xs"><Switch checked={deep} aria-label={t('深挖')} onClick={() => changeDeep(!deep)}/><span>{t('深挖')}</span></label>}
-          <Button variant="outline" className="ml-auto h-11" disabled={busy || !contentItems.length} onClick={() => openModal('custom')}>{t('自定义')}</Button>
-          <Button className="h-11" data-tour="start" disabled={busy || !visible.length} onClick={() => startSession(visible)}><Play size={15}/>{t('开始练习')}</Button>
+          {activeItems.some(item => isDeepDive(item.code)) && <label className="flex h-10 cursor-pointer items-center gap-2 text-[13px] md:h-8"><Switch checked={deep} aria-label={t('深挖')} onClick={() => changeDeep(!deep)}/><span>{t('深挖')}</span></label>}
+          <Button variant="ghost" className="ml-auto" disabled={busy || !contentItems.length} onClick={() => openModal('custom')}>{t('自定义')}</Button>
+          <Button data-tour="start" disabled={busy || !visible.length} onClick={() => startSession(visible)}><Play size={15}/>{t('开始练习')}</Button>
         </div>
-      </div>
-      {selected && <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 p-2 text-sm"><span className="px-2">{t('已选 {0} 题', picked.length)}</span><Button variant="ghost" onClick={() => setSelected(new Set(picked.length === visible.length ? [] : visible.map(item => item.id)))}>{t(picked.length === visible.length && picked.length ? '取消全选' : '全选')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => void bulk({ starred: true })}>{t('加星标')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => void bulk({ starred: false })}>{t('取消星标')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => { if (window.confirm(t('归档所选题目？练习历史会保留。'))) void bulk({ archived: true }); }}>{t('归档')}</Button><Button className="ml-auto" onClick={() => setSelected(null)}>{t('完成')}</Button></div>}
+      {selected && <div className="flex flex-wrap items-center gap-2 border-b bg-accent px-3 py-1.5 text-sm md:px-4"><span className="font-medium">{t('已选 {0} 题', picked.length)}</span><Button variant="ghost" onClick={() => setSelected(new Set(picked.length === visible.length ? [] : visible.map(item => item.id)))}>{t(picked.length === visible.length && picked.length ? '取消全选' : '全选')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => void bulk({ starred: true })}>{t('加星标')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => void bulk({ starred: false })}>{t('取消星标')}</Button><Button variant="outline" disabled={busy || !picked.length} onClick={() => { if (window.confirm(t('归档所选题目？练习历史会保留。'))) void bulk({ archived: true }); }}>{t('归档')}</Button><Button className="ml-auto" onClick={() => setSelected(null)}>{t('完成')}</Button></div>}
       </>}
     </>}
     {data && data.sets.length > 0 && activeItems.length > 0 && tab === 'today' && <TodayPanel data={data} items={contentItems} groups={activeGroups} busy={busy} onStart={(list, company) => startSession(list, true, company)}
       onMutate={body => mutate(body, { quiet: true })} onPlan={() => openPlanner()} onInterview={openInterview} onCopy={copyText}/>}
-    {error && !session && <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{t(error)}</div>}
-    {notice && !session && <p role="status" className="text-xs text-muted-foreground">{t(notice)}</p>}
-    {!data ? <Card><CardContent className="space-y-3 p-5 !pt-5"><p>{t('加载中…')}</p>{error && <Button variant="outline" onClick={() => void load().then(() => setError('')).catch(value => setError(value.message))}>{t('重试')}</Button>}</CardContent></Card> : !data.sets.length ?
-      <Card><CardContent className="space-y-4 p-6 !pt-6"><h2 className="font-semibold">{t('创建第一个练习集')}</h2><p className="text-sm text-muted-foreground">{t('分类、题目和关键词提示都可以自由编辑。')}</p><form className="flex gap-2" onSubmit={async event => { event.preventDefault(); await mutate({ action: 'set', name: setName }); }}><Input className="min-w-0 flex-1" aria-label={t('练习集名称')} placeholder={t('练习集名称')} value={setName} maxLength={100} onChange={event => setSetName(event.target.value)} required/><Button disabled={busy}>{t('创建')}</Button></form></CardContent></Card> :
-      !activeItems.length ? <div className="space-y-3 rounded-lg border p-6 text-center"><p className="text-sm text-muted-foreground">{t('还没有题目，导入内容即可开始。')}</p><Button onClick={() => openModal('import')}><Import size={15}/>{t('导入')}</Button></div> :
+    {error && !session && <div role="alert" className="border-b bg-destructive/5 px-4 py-2.5 text-sm text-destructive">{t(error)}</div>}
+    {notice && !session && <p role="status" className="border-b px-4 py-2 text-[13px] text-muted-foreground">{t(notice)}</p>}
+    {!data ? <div className="space-y-3 px-4 py-5 text-sm text-muted-foreground"><p>{t('加载中…')}</p>{error && <Button variant="outline" onClick={() => void load().then(() => setError('')).catch(value => setError(value.message))}>{t('重试')}</Button>}</div> : !data.sets.length ?
+      <Card className="mx-auto mt-10 max-w-xl max-sm:mx-4"><CardContent className="space-y-4 p-6 !pt-6"><h2 className="font-semibold">{t('创建第一个练习集')}</h2><p className="text-sm text-muted-foreground">{t('分类、题目和关键词提示都可以自由编辑。')}</p><form className="flex gap-2" onSubmit={async event => { event.preventDefault(); await mutate({ action: 'set', name: setName }); }}><Input className="min-w-0 flex-1" aria-label={t('练习集名称')} placeholder={t('练习集名称')} value={setName} maxLength={100} onChange={event => setSetName(event.target.value)} required/><Button disabled={busy}>{t('创建')}</Button></form></CardContent></Card> :
+      !activeItems.length ? <div className="space-y-3 px-4 py-16 text-center"><p className="text-sm text-muted-foreground">{t('还没有题目，导入内容即可开始。')}</p><Button onClick={() => openModal('import')}><Import size={15}/>{t('导入')}</Button></div> :
       tab === 'today' ? null : tab === 'company' ? (openCompany ? <CompanyDetail data={data} company={openCompany} busy={busy} onBack={() => setCompanyId(null)} onMutate={body => mutate(body, { quiet: true })}
         onStart={rows => startSession(rows, true, openCompany.id)} onOpenRow={openCompanyRow} onAdd={() => openModal('add-questions')} onInterview={value => openInterview(value, openCompany.id)}
         onRename={() => { setCompanyForm({ id: openCompany.id, name: openCompany.name }); openModal('company'); }}/>

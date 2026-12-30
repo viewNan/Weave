@@ -164,8 +164,9 @@ test('scheduled jobs alert on exceptions and failed push, skip partial/disabled/
     .replace(/^import .*;\r?\n/gmu, '').replace(/^export \{.*;\r?\n/gmu, '').replace('export default', 'return');
   type Alert = { job: string; error: unknown; detail?: string };
   async function run({ cron = '50 0 * * *', demo = false, status = 'sent', enabled = true, throws = false, preferenceThrows = false, resetThrows = false } = {}) {
-    const alerts: Alert[] = []; let recipes = 0, briefs = 0, resets = 0;
-    const worker = new Function('deps', `const { isDemoWorker, resetDemoDatabase, D1NotificationPreferences, createRecipeServiceFromEnv, createMorningBriefServiceFromEnv, alertFailure } = deps; ${source}`)({
+    const alerts: Alert[] = []; let recipes = 0, briefs = 0, resets = 0, indexed = 0;
+    const worker = new Function('deps', `const { isDemoWorker, resetDemoDatabase, D1NotificationPreferences, createRecipeServiceFromEnv, createMorningBriefServiceFromEnv, alertFailure, createCollectionService } = deps; ${source}`)({
+      createCollectionService: async () => ({ async sync() { indexed++; throw new Error('index'); }, async refreshNear() {} }),
       isDemoWorker,
       resetDemoDatabase: async () => { resets++; if (resetThrows) throw new Error('reset'); },
       D1NotificationPreferences: class { async read() { if (preferenceThrows) throw new Error('preferences'); return { morning_brief: enabled, daily_recipe: enabled }; } },
@@ -175,7 +176,8 @@ test('scheduled jobs alert on exceptions and failed push, skip partial/disabled/
     });
     const tasks: Promise<unknown>[] = [];
     worker.scheduled({ cron }, { WEAVE_DEMO: demo ? 'true' : undefined }, { waitUntil: (task: Promise<unknown>) => tasks.push(task) });
-    assert.equal(tasks.length, 1); await Promise.all(tasks);
+    // The collection's index has its own task: when it fails, the other jobs go on. The demo has no collection.
+    assert.equal(tasks.length, demo ? 1 : 2); await Promise.all(tasks); assert.equal(indexed, demo ? 0 : 1);
     return { alerts, recipes, briefs, resets };
   }
   for (const [cron, job] of [['0 9 * * *', 'daily_recipe'], ['50 0 * * *', 'morning_brief']]) {

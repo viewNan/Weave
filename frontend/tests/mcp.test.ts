@@ -47,6 +47,8 @@ test('MCP drill guide, prompts and append-only hands-off workflow', async () => 
   const init = (await rpc('initialize')).result;
   assert.deepEqual(init.capabilities.prompts, { listChanged: false });
   for (const rule of ['practice_drill_guide', 'Never create a new set', 'primary set', 'practice_import', 'practice_add_plan', 'preview=true', 'preview=false', 'updated=0', 'user confirmation']) assert.ok(init.instructions.includes(rule), rule);
+  // Some apps cut the text at about 2,000 characters.
+  const seen = init.instructions.slice(0, 2000); for (const rule of ['collection_search', 'collection_save', 'add_picture', 'moments_add', 'never fill in feelings', 'practice_overview', 'practice_record', 'practice_drill_guide']) assert.ok(seen.includes(rule), rule);
   const registered = (await rpc('tools/list')).result.tools.find((entry: any) => entry.name === 'practice_drill_guide');
   assert.equal(registered.annotations.readOnlyHint, true);
   const guide = await tool('practice_drill_guide');

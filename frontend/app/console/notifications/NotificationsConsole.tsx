@@ -2,10 +2,9 @@
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
 
 import { useEffect, useState } from 'react';
-import { Bell, Send } from 'lucide-react';
+import { Send } from 'lucide-react';
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/card';
 import { Input } from '../../../components/ui/input';
 import { Textarea } from '../../../components/ui/textarea';
 import ActivityNotificationSettings from '../../../features/push/ui/ActivityNotificationSettings';
@@ -68,7 +67,7 @@ export default function NotificationsConsole() {
     if (!subscription) return;
     const result = await (await fetch('/api/push/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: subscription.endpoint }) })).json();
     setProvider(result.providerStatus ?? null);
-    setMessage(result.accepted ? t("测试通知已交给 Push provider。") : result.error || t("发送失败。"));
+    setMessage(result.accepted ? t("测试通知已发出。") : result.error || t("发送失败。"));
   };
 
   const send = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -90,41 +89,42 @@ export default function NotificationsConsole() {
     finally { setSending(false); }
   };
 
-  return <div className="mx-auto w-full max-w-4xl space-y-6 p-6 md:p-10">
-    <div><h1 className="text-3xl font-semibold tracking-tight">{t("设置")}</h1><p className="mt-2 text-muted-foreground">{t("管理每日功能、AI API 使用和设备通知。")}</p></div>
-    <ActivityNotificationSettings />
-    <Card>
-      <CardHeader><CardTitle>{t("失败邮件提醒")}</CardTitle><CardDescription>{t("定时任务或推送失败时发送邮件，每个任务每天最多提醒一次。")}</CardDescription></CardHeader>
-      <CardContent className="space-y-3">
-        <Button variant="outline" onClick={testEmail} disabled={testingEmail}><Send size={16}/>{testingEmail ? t("发送中…") : t("发送测试邮件")}</Button>
-        {emailMessage && <p className="text-sm break-words" role="status">{emailMessage}</p>}
-      </CardContent>
-    </Card>
-    <Card>
-      <CardHeader><CardTitle>{t("自定义推送")}</CardTitle><CardDescription>{t("输入时下方会实时预览；发送后会推送给所有已订阅的设备。")}</CardDescription></CardHeader>
-      <CardContent>
-        <form className="space-y-4" onSubmit={send}>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="space-y-2 text-sm font-medium">{t("标题")}<Input value={title} onChange={event => setTitle(event.target.value)} placeholder={t("今天有件有趣的事")} maxLength={80} required /></label>
-            <label className="space-y-2 text-sm font-medium">{t("点击后打开")}<Input value={url} onChange={event => setUrl(event.target.value)} placeholder="/console" maxLength={200} /></label>
-          </div>
-          <label className="block space-y-2 text-sm font-medium">{t("内容")}<Textarea value={body} onChange={event => setBody(event.target.value)} placeholder={t("想告诉自己的话写在这里……")} maxLength={300} required /></label>
-          <div className="space-y-3 rounded-2xl bg-slate-100 p-4 sm:p-6">
-            <p className="text-xs font-medium text-slate-500">{t("通知预览 · 实际显示以设备系统为准")}</p>
-            <div className="mx-auto max-w-md rounded-2xl bg-white/95 p-4 shadow-lg ring-1 ring-slate-200" aria-live="polite">
-              <div className="mb-3 flex items-center gap-2 text-xs text-slate-500"><span className="grid size-6 place-items-center rounded-md bg-primary text-[11px] font-bold text-primary-foreground">W</span><span className="font-semibold tracking-wide">WEAVE</span><span className="ml-auto">{t("现在")}</span></div>
-              <p className="break-words font-semibold text-slate-900">{title.trim() || t("通知标题")}</p>
-              <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-600">{body.trim() || t("你填写的内容会显示在这里。")}</p>
-            </div>
-          </div>
-          <Button type="submit" disabled={sending || !title.trim() || !body.trim()}><Send size={16}/>{sending ? t("发送中…") : t("发送到所有设备")}</Button>
-          {sendMessage && <p className="text-sm" role="status">{t(sendMessage)}</p>}
-        </form>
-      </CardContent>
-    </Card>
-    <Card>
-      <CardHeader><div className="flex items-center gap-2"><Bell size={20}/><CardTitle>Web Push</CardTitle></div><CardDescription>{t("每天 09:50（日本时间）生成晨报后，自动通知已订阅的设备。")}</CardDescription></CardHeader>
-      <CardContent className="space-y-4"><div className="flex flex-wrap items-center gap-3"><Badge>{status === 'Enabled' ? t("已开启") : status === 'Not enabled' ? t("未开启") : status}</Badge><Button onClick={enable} disabled={status === 'Unsupported' || status === 'Enabled'}>{t("开启通知")}</Button><Button variant="outline" onClick={test} disabled={!subscription}><Send size={15}/>{t("发送测试")}</Button></div><p className="text-sm text-muted-foreground">{status === 'Unsupported' ? t("此浏览器不支持 Web Push。iPhone 请从主屏幕打开。") : t("浏览器会记住这个设备的订阅。")}</p>{message && <p className="rounded-md bg-muted p-3 text-sm" aria-live="polite">{t(message)}</p>}{provider !== null && <p className="text-xs text-muted-foreground">{t("推送服务商状态：{0}", provider)}</p>}</CardContent>
-    </Card>
-  </div>;
+  return <>
+    <SettingsSection title={t("每日功能")} note={t("停止后不再自动或手动生成，也不再发送通知和调用 AI。已有内容仍可查看，随时可以重新开启。已发出的请求无法撤回。")}><ActivityNotificationSettings /></SettingsSection>
+    <SettingsSection title="Web Push" note={t("每天 09:50（日本时间）生成晨报后，自动通知已订阅的设备。")}>
+      <div className="flex flex-wrap items-center gap-2.5"><Badge variant="outline">{status === 'Enabled' ? t("已开启") : status === 'Not enabled' ? t("未开启") : status === 'Denied' ? t("浏览器已拒绝") : t("不可用")}</Badge><Button onClick={enable} disabled={status === 'Unsupported' || status === 'Enabled'}>{t("开启通知")}</Button><Button variant="outline" onClick={test} disabled={!subscription}><Send size={15}/>{t("发送测试")}</Button></div>
+      <p className="mt-3 text-[13px] text-muted-foreground">{status === 'Unsupported' ? t("此浏览器不支持 Web Push。iPhone 请从主屏幕打开。") : t("浏览器会记住这个设备的订阅。")}</p>
+      {message && <p className="mt-2 text-sm" aria-live="polite">{t(message)}</p>}{provider !== null && <p className="mt-1 text-[13px] text-muted-foreground">{t("推送服务商状态：{0}", provider)}</p>}
+    </SettingsSection>
+    <SettingsSection title={t("失败邮件提醒")} note={t("定时任务或推送失败时发送邮件，每个任务每天最多提醒一次。")}>
+      <Button variant="outline" onClick={testEmail} disabled={testingEmail}><Send size={15}/>{testingEmail ? t("发送中…") : t("发送测试邮件")}</Button>
+      {emailMessage && <p className="mt-2 break-words text-sm" role="status">{emailMessage}</p>}
+    </SettingsSection>
+    <SettingsSection title={t("自定义推送")} note={t("发送给所有已订阅的设备，下方可以预览。")}>
+      <form className="space-y-4" onSubmit={send}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="grid gap-1.5 text-sm">{t("标题")}<Input value={title} onChange={event => setTitle(event.target.value)} placeholder={t("今天有件有趣的事")} maxLength={80} required /></label>
+          <label className="grid gap-1.5 text-sm">{t("点击后打开")}<Input value={url} onChange={event => setUrl(event.target.value)} placeholder="/console" maxLength={200} /></label>
+        </div>
+        <label className="grid gap-1.5 text-sm">{t("内容")}<Textarea value={body} onChange={event => setBody(event.target.value)} placeholder={t("想告诉自己的话写在这里……")} maxLength={300} required /></label>
+        <div><p className="mb-2 text-[13px] text-muted-foreground">{t("通知预览 · 实际显示以设备系统为准")}</p>
+          <div className="max-w-md rounded-xl border bg-muted p-4" aria-live="polite">
+            <div className="mb-2 flex items-center gap-2 text-[13px] text-muted-foreground"><span className="grid size-5 place-items-center rounded bg-primary text-[11px] font-bold text-primary-foreground">W</span><span>WEAVE</span><span className="ml-auto">{t("现在")}</span></div>
+            <p className="break-words font-semibold">{title.trim() || t("通知标题")}</p>
+            <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-muted-foreground">{body.trim() || t("你填写的内容会显示在这里。")}</p>
+          </div></div>
+        <Button type="submit" variant="outline" disabled={sending || !title.trim() || !body.trim()}><Send size={15}/>{sending ? t("发送中…") : t("发送到所有设备")}</Button>
+        {sendMessage && <p className="text-sm" role="status">{t(sendMessage)}</p>}
+      </form>
+    </SettingsSection>
+  </>;
+}
+
+/** One setting: what it is on the left, its controls on the right, a line above. */
+export function SettingsSection({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+  return <section className="grid gap-x-10 gap-y-4 border-t px-4 py-7 sm:px-8 lg:grid-cols-[15rem_minmax(0,1fr)]"><div><h2 className="font-semibold">{title}</h2>{note && <p className="mt-1.5 text-[13px] leading-5 text-muted-foreground">{note}</p>}</div><div className="min-w-0">{children}</div></section>;
+}
+/** The frame both settings pages share. */
+export function SettingsPageFrame({ title, children }: { title: string; children: React.ReactNode }) {
+  return <div className="mx-auto w-full max-w-5xl pb-16"><h1 className="m-0 px-4 pb-6 pt-8 font-sans text-[28px] font-semibold leading-tight tracking-tight sm:px-8 sm:pt-12">{title}</h1>{children}</div>;
 }

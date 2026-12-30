@@ -16,11 +16,11 @@ export function DropdownMenu({ trigger, label, align = 'end', className = '', tr
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
   }, [open]);
   return <div ref={root} className={`relative ${className}`}>
-    <button type="button" aria-label={label} title={label} aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled} className={`inline-flex h-11 items-center justify-center gap-2 rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${triggerClassName}`} onClick={() => setOpen(value => !value)}>{trigger}</button>
+    <button type="button" aria-label={label} title={label} aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled} className={`inline-flex h-10 md:h-8 items-center justify-center gap-2 rounded-md border border-input bg-background px-3 md:px-2.5 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${triggerClassName}`} onClick={() => setOpen(value => !value)}>{trigger}</button>
     {open && <div id={id} className={`absolute top-full z-20 mt-1 max-h-80 min-w-48 max-w-[calc(100vw_-_2rem)] overflow-y-auto rounded-md border bg-background p-1 shadow-md ${align === 'end' ? 'right-0' : 'left-0'}`}>{children(() => setOpen(false))}</div>}
   </div>;
 }
 
 export function DropdownMenuItem({ className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type="button" className={`flex min-h-11 w-full items-center gap-2 rounded-sm px-3 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${className}`} {...props}/>;
+  return <button type="button" className={`flex min-h-11 md:min-h-8 w-full items-center gap-2 rounded-sm px-3 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${className}`} {...props}/>;
 }
