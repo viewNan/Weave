@@ -30,10 +30,10 @@ export default function QuickSearch({ library, close }: { library: Library; clos
     const pick = (numbers: number[]) => [...new Set(numbers)].flatMap(number => byNumber.get(number) ?? []).slice(0, LIMIT).map(show);
     if (!wanted) return pick(openedItems());
     const lower = wanted.toLowerCase(), box = 'grid h-10 w-10 shrink-0 place-items-center text-muted-foreground';
-    const folders = library.folders.filter(folder => folder.name.toLowerCase().includes(lower)).slice(0, 3).map(folder => ({ key: `folder-${folder.id}`, href: folderHref(folder.id), label: folder.name, detail: pathName(library.folders, folder.parent_id) || t('文件夹'), icon: <span className={box}><FolderIcon size={18} /></span> }));
+    const folders = library.folders.filter(folder => folder.name.toLowerCase().includes(lower)).slice(0, 3).map(folder => ({ key: `folder-${folder.id}`, href: folderHref(folder.id), label: folder.name, detail: pathName(library.folders, folder.parent_id) || t('分类'), icon: <span className={box}><FolderIcon size={18} /></span> }));
     const tags = [...new Set(live.flatMap(item => item.tags))].filter(tag => tag.toLowerCase().includes(lower)).slice(0, 3).map(tag => ({ key: `tag-${tag}`, href: tagHref(tag), label: tag, detail: t('标签'), icon: <span className={box}><Tag size={18} /></span> }));
     const near = rankByWords(live.map(item => ({ number: item.number, folder_id: item.folder_id, title: item.title, summary: item.summary, url: item.url, tags: item.tags.join(' '), path: pathName(library.folders, item.folder_id), picture: '', liked: '', origin: '' })), wanted).map(row => row.number);
-    return [...pick([...(found?.query === wanted ? found.numbers : []), ...near]), ...folders, ...tags, { key: 'all', href: `${home}?q=${encodeURIComponent(wanted)}`, label: t('看「{0}」的全部结果', wanted), detail: '', icon: <span className={box}><Search size={18} /></span> }];
+    return [...pick([...(found?.query === wanted ? found.numbers : []), ...near]), ...folders, ...tags, { key: 'all', href: `${home}?q=${encodeURIComponent(wanted)}`, label: t('查看「{0}」的全部结果', wanted), detail: '', icon: <span className={box}><Search size={18} /></span> }];
   }, [wanted, found, live, library, t]);
   // The choice stays on the same entry when better results arrive around it.
   const index = Math.max(0, options.findIndex(option => option.key === active)), chosen = options[index];
@@ -49,7 +49,7 @@ export default function QuickSearch({ library, close }: { library: Library; clos
     <div className="flex items-center gap-2 border-b pl-4 pr-2"><Search size={18} className="shrink-0 text-muted-foreground" aria-hidden="true" />
       <input autoFocus type="text" role="combobox" aria-expanded={options.length > 0} aria-controls="collection-options" aria-activedescendant={chosen && `collection-${chosen.key}`} aria-label={t('搜索收集')} placeholder={t('想找什么？模糊一点也行')} maxLength={500} value={query} className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground" onChange={event => { setQuery(event.target.value); setActive(''); }} onKeyDown={press} />
       <Button type="button" variant="ghost" size="icon" aria-label={t('关闭')} title={t('关闭')} onClick={close}><X size={18} /></Button></div>
-    {!wanted && options.length > 0 && <p className="px-4 pt-3 text-sm text-muted-foreground">{t('最近打开的')}</p>}
+    {!wanted && options.length > 0 && <p className="px-4 pt-3 text-sm text-muted-foreground">{t('最近打开')}</p>}
     <ul ref={list} id="collection-options" role="listbox" aria-label={t('搜索结果')} className="max-h-[60dvh] overflow-y-auto p-2">{options.map(option => <li key={option.key} id={`collection-${option.key}`} role="option" aria-selected={option === chosen} className={`flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 ${option === chosen ? 'bg-accent' : ''}`} onPointerMove={() => setActive(option.key)} onClick={() => go(option)}>
       {option.icon}<span className="min-w-0 flex-1 truncate text-sm font-medium">{option.label}</span><span className="max-w-[45%] shrink-0 truncate text-sm text-muted-foreground">{option.detail}</span></li>)}</ul>
   </dialog>;

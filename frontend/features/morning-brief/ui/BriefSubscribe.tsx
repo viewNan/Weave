@@ -51,7 +51,7 @@ export default function BriefSubscribe({ vapidPublicKey }: { vapidPublicKey: str
     setMessage(t('已取消订阅。'));
   };
 
-  return <div className="space-y-2 rounded-lg border p-4">
+  return <div className="space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-sm">{t('每天早上把晨报推送到这台设备，无需登录。')}</p>
       {status === 'on'

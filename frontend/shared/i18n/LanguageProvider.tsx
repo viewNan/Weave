@@ -2,21 +2,23 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { demoMode } from '../demo';
-import { isLanguage, languages, translate, type Language } from './messages';
+import { isLanguage, languageCookie, languages, translate, type Language } from './messages';
 
 // The company demo opens in Japanese; the personal site keeps English as its default.
 export const defaultLanguage: Language = demoMode ? 'ja' : 'en';
 
 const LanguageContext = createContext({ language: defaultLanguage as Language, setLanguage: (_language: Language) => {}, t: (message: string, ...values: (string | number | null | undefined)[]) => translate(defaultLanguage, message, ...values) });
 
-export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const [language, updateLanguage] = useState<Language>(defaultLanguage);
+const remember = (language: Language) => { document.cookie = `${languageCookie}=${language}; path=/; max-age=31536000; samesite=lax`; };
+
+export function LanguageProvider({ initial = defaultLanguage, children }: { initial?: Language; children: React.ReactNode }) {
+  const [language, updateLanguage] = useState<Language>(initial);
   useEffect(() => {
-    try { const saved = localStorage.getItem('weave-language'); if (isLanguage(saved)) updateLanguage(saved); } catch { /* Storage can be disabled; switching still works in memory. */ }
+    try { const saved = localStorage.getItem('weave-language'); if (isLanguage(saved)) { updateLanguage(saved); remember(saved); } } catch { /* Storage can be disabled; switching still works in memory. */ }
   }, []);
   useEffect(() => { document.documentElement.lang = language; }, [language]);
   const setLanguage = useCallback((next: Language) => {
-    updateLanguage(next);
+    updateLanguage(next); remember(next);
     try { localStorage.setItem('weave-language', next); } catch { /* Keep the in-memory preference. */ }
   }, []);
   const t = useCallback((message: string, ...values: (string | number | null | undefined)[]) => translate(language, message, ...values), [language]);
@@ -33,7 +35,7 @@ const names: Record<Language, { short: string; label: string }> = {
 
 export function LanguageSwitcher() {
   const { language, setLanguage, t } = useLanguage();
-  return <div role="group" aria-label={t('界面语言')} className="inline-flex h-9 shrink-0 items-center rounded-md border border-input bg-background p-0.5 text-sm">
+  return <div role="group" aria-label={t('界面语言')} className="inline-flex h-9 md:h-8 shrink-0 items-center rounded-md border border-input bg-background p-0.5 text-sm">
     {languages.map(option => <button key={option} type="button" lang={option} aria-pressed={language === option} aria-label={names[option].label}
       className={`h-full whitespace-nowrap rounded px-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${language === option ? 'bg-accent font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
       onClick={() => setLanguage(option)}>{names[option].short}</button>)}

@@ -27,7 +27,7 @@ const instructions = `Weave is the owner's personal site, with three separate ar
 
 Collection (收集, collection_*): projects, ideas, design references, prompts and other things found elsewhere.
 - Find: collection_search with the owner's own words, however vague. When the look matters, collection_get with pictures=true and look. Always give the owner the page link.
-- Save, only when asked, and do the filing yourself: collection_tree, then collection_save, which first lists what is similar. Same thing or same set: add to that item. Similar: same folder. Nothing similar: a new subfolder. Reuse tags; sort new ones with collection_tags. In liked put only what the owner said. Then say where it went, with the page link.
+- Save, only when asked, and do the filing yourself: collection_tree, then collection_save, which first lists what is similar. Same thing or same set: add to that item. Similar: same folder. Top-level folders are fields, never formats such as tutorial. Nothing similar: a new subfolder. Reuse tags; sort new ones with collection_tags. In liked put only what the owner said. Then say where it went, with the page link.
 - A picture you only see in the chat: save the item with a description of it and give the owner the add_picture link. A file on this computer: collection_upload.
 - New top-level folders, moving filed items and archiving need the owner's agreement first.
 

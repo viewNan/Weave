@@ -136,7 +136,7 @@ test('every interface message has a Japanese translation with the same placehold
   // English source strings reach Japanese through their Chinese key.
   assert.equal(translate('ja', messages['演示环境中无法使用此功能。']), japanese['演示环境中无法使用此功能。']);
   assert.equal(translate('ja', '{0} documents', 3), '3 件のドキュメント');
-  assert.equal(translate('zh-CN', 'Eat'), 'Eat'); assert.equal(translate('en', '界面语言'), 'Interface language');
+  assert.equal(translate('zh-CN', 'Eat'), '吃什么'); assert.equal(translate('en', '界面语言'), 'Interface language');
 });
 
 // Words that would show the demo is an interview / job-hunting tool, in Chinese, Japanese and English.

@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test from 'node:test';
 import { fuse, groupTags, imageType, itemCode, itemNumber, rankByWords, searchWords, subtree, tagList, trail, urlKey, type Folder, type Searchable } from '../features/collection/domain.ts';
-import { isPublicAddress, previewLink, readPage } from '../features/collection/link-preview.ts';
+import { isPublicAddress, previewLink, readPage, readText } from '../features/collection/link-preview.ts';
+import { createOrganizer, parseFiling, type Filing, type Material } from '../features/collection/organize.ts';
 import { createSearchIndex } from '../features/collection/search-index.ts';
 import { CollectionService, type ImageStore } from '../features/collection/service.ts';
 import { handleMcpRequest } from '../features/mcp/http.ts';
@@ -338,8 +339,8 @@ test('reading a link checks every redirect and does without a broken cover', asy
     'https://sjis.com/': () => new Response(new Uint8Array([...new TextEncoder().encode('<title>'), 0x94, 0x4c, ...new TextEncoder().encode('</title>')]), { headers: { 'content-type': 'text/html; charset=Shift_JIS' } }),
   };
   const asked: string[] = [], read = (url: string) => previewLink(url, async address => { asked.push(address); const page = pages[address]; if (!page) throw new Error('offline'); return page(); });
-  assert.deepEqual(await read('https://a.com/'), { title: 'B', summary: '', image: { type: 'image/png', data: Buffer.from(png).toString('base64') } });
-  assert.deepEqual(await read('https://svg.com/'), { title: 'S', summary: '', image: null }); assert.equal((await read('https://sjis.com/')).title, '猫');
+  assert.deepEqual(await read('https://a.com/'), { title: 'B', summary: '', text: '', image: { type: 'image/png', data: Buffer.from(png).toString('base64') } });
+  assert.deepEqual(await read('https://svg.com/'), { title: 'S', summary: '', text: '', image: null }); assert.equal((await read('https://sjis.com/')).title, '猫');
   for (const bad of ['https://trap.com/', 'https://loop.com/', 'https://file.com/', 'https://gone.com/', 'http://localhost/']) await assert.rejects(read(bad), status(422), bad);
   assert.ok(!asked.some(address => /169|10\.0|localhost/u.test(address)));
 });
@@ -367,4 +368,42 @@ test('the connector compares before it saves, and adds to an item that is the sa
   assert.equal((await tool('collection_save', { title: '白猫', folder: '插画', compared: true })).item.folder, '插画');
   assert.equal((await tool('collection_save', { code: 'C0001', add_body: ' 第二段 ' })).error, ''); assert.equal((await service.get(1)).body, '第一段\n\n第二段');
   for (const bad of [{ title: 'x', add_body: 'y' }, { code: 'C0001', add_body: 'y', body: 'z' }, { code: 'C0001', add_body: ' ' }]) assert.match((await tool('collection_save', bad)).error, /add_body/u);
+});
+
+test('the words of a page come without its menus, scripts and markup, also when it is broken', () => {
+  assert.equal(readText('<title>T</title><nav>Menu</nav><main><h1>How <b>to</b></h1><script>if (a < b) {}</script><p>First &amp; second.<br>Third</p><!-- <p>no</p> --><aside>Ads</aside></main><footer>End</footer>'), 'How to\nFirst & second.\nThird');
+  assert.equal(readText('<body><header>Top</header><p>One<p>Two<script>never closed <p>Three'), 'One\nTwo');
+  const start = performance.now(); readText('<nav'.repeat(250_000)); readText('<!--'.repeat(250_000)); assert.ok(performance.now() - start < 2000);
+});
+
+const answer = (fields: object) => ({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(fields) }] }] });
+test('what AI answers is checked: unknown folders go, tags lose their sign, and an empty answer is refused', () => {
+  const filing = { title: '做法', summary: '一句话。', points: ['先切', '再炒'], picture: '', folder: 'nowhere', tags: ['#教程', '教程', ' ', '攻略'] };
+  assert.deepEqual(parseFiling(answer(filing), [{ id: 'f', path: '设计', note: '' }]), { title: '做法', summary: '一句话。\n\n- 先切\n- 再炒', picture: '', folder_id: null, tags: ['教程', '攻略'] });
+  assert.throws(() => parseFiling(answer({ ...filing, title: '' }), []), status(502));
+  assert.throws(() => parseFiling({ status: 'incomplete', output: [] }, []), status(502));
+});
+test('a request to file sends pictures apart from the text and hides why it failed', async () => {
+  const material: Material = { title: 't', url: '', text: 'x'.repeat(20_000), images: [{ type: 'image/webp', data: 'AAAA' }], folders: [], tags: [] }; let sent: any;
+  await createOrganizer('key', (async (_url: string, init: RequestInit) => { sent = JSON.parse(String(init.body)); return Response.json(answer({ title: 'a', summary: 'b', points: [], picture: '', folder: '', tags: [] })); }) as typeof fetch)(material);
+  assert.equal(sent.store, false); assert.equal(sent.input[0].content[1].image_url, 'data:image/webp;base64,AAAA');
+  assert.equal(JSON.parse(sent.input[0].content[0].text).text.length, 12_000); assert.ok(!sent.input[0].content[0].text.includes('AAAA'));
+  await quiet(() => assert.rejects(createOrganizer('key', (async () => { throw new Error('secret'); }) as typeof fetch)(material), status(502)));
+});
+test('AI fills in only what is missing, and what the owner writes meanwhile stays', async () => {
+  const { db, bucket } = make(); let during = async () => {}, asked: Material | undefined;
+  let folder!: Folder;
+  const service: CollectionService = new CollectionService(db, null, bucket, clock, null, async (material): Promise<Filing> => { asked = material; await during(); return { title: 'AI 标题', summary: 'AI 摘要', picture: 'AI 画面', folder_id: folder.id, tags: ['新'] }; });
+  folder = await service.saveFolder({ id: crypto.randomUUID(), name: '提示词', note: '给 AI 的话' });
+  const added = await service.add({ id: crypto.randomUUID(), body: '第一行\n第二行' });
+  assert.equal(added.title, '第一行'); assert.equal((await service.list()).items[0].excerpt, '第一行\n第二行');
+  const filed = await service.organize(added.number);
+  assert.deepEqual([filed.title, filed.summary, filed.picture, filed.folder_id, filed.tags, filed.body], ['AI 标题', 'AI 摘要', '', folder.id, ['新'], '第一行\n第二行']);
+  assert.deepEqual(asked?.folders, [{ id: folder.id, path: '提示词', note: '给 AI 的话' }]);
+  asked = undefined; await service.organize(added.number); assert.equal(asked, undefined, 'nothing is missing, so AI is not asked');
+  const picture = await service.add({ id: crypto.randomUUID(), title: '未命名图片' }); await service.addImage(picture.number, png);
+  during = async () => { await service.update({ number: picture.number, revision: picture.revision, title: '我的名字', tags: ['我的'] }); };
+  const mine = await service.organize(picture.number);
+  assert.deepEqual([mine.title, mine.tags, mine.summary, mine.picture], ['我的名字', ['我的'], 'AI 摘要', 'AI 画面']); assert.equal(asked!.images.length, 1);
+  await assert.rejects(new CollectionService(db, null, bucket, clock).organize((await service.add({ id: crypto.randomUUID(), body: 'x' })).number), status(503));
 });

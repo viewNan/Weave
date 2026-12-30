@@ -7,6 +7,8 @@ export type CollectionImage = { id: string; type: string; bytes: number };
 export type Item = {
   number: number; folder_id: string | null; title: string; summary: string; url: string; source: 'me' | 'ai';
   collected_on: string; archived: number; revision: number; tags: string[]; images: CollectionImage[];
+  /** The start of the text, for things that are not a link. */
+  excerpt: string;
 };
 export type FullItem = Item & { body: string; picture: string; liked: string; origin: string; indexed: boolean; near: number[] };
 export type Link = { from_number: number; to_number: number; kind: 'near' | 'manual' };
@@ -18,7 +20,7 @@ export const MIN_SCORE = 0.44;
 /** Two items count as similar from here. */
 export const NEAR_SCORE = 0.58;
 /** What a tag can be about, in the order the filters show them. */
-export const tagKinds = { style: '画风', subject: '题材', colour: '颜色光线', time: '时节', form: '类型' } as const;
+export const tagKinds = { style: '画风', subject: '题材', colour: '色彩光线', time: '时节', form: '类型' } as const;
 export type TagKind = keyof typeof tagKinds;
 /** By tag in lower case. */
 export type TagKinds = Record<string, TagKind>;
@@ -35,10 +37,14 @@ export function itemNumber(value: unknown) {
   return Number(digits);
 }
 
+/** The name of an item until it gets a real one. */
+export const roughTitle = (url: string, body: string) => (url ? new URL(url).hostname.replace(/^www\./u, '') : body.trim().split('\n')[0].slice(0, 40)) || '未命名图片';
+/** Whether AI still has something to fill in. */
+export const isRough = (item: Pick<Item, 'folder_id' | 'summary' | 'tags'>) => !item.summary || !item.folder_id || !item.tags.length;
 export const shortText = (value: unknown, max: number) => text(value ?? '', max, false);
 export function folderName(value: unknown) {
   const name = text(value, 60).replace(/\s+/gu, ' ');
-  if (name.includes('/')) throw new PracticeError('文件夹名字里不能有“/”。');
+  if (name.includes('/')) throw new PracticeError('分类名字里不能有“/”。');
   return name;
 }
 export function tagList(value: unknown): string[] {

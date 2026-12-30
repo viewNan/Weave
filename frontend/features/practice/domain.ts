@@ -238,3 +238,11 @@ export function displayName(name: string, t: (message: string) => string) {
   if (name === COMPANY_SET_NAME) return t(name);
   return name.endsWith(OWN_GROUP_SUFFIX) ? `${name.slice(0, -OWN_GROUP_SUFFIX.length)}｜${t('专属')}` : name;
 }
+
+/** How many different answers were practised today. A company's own answer is practised apart from the shared one, so
+ *  each answer counts once toward the goal. */
+export function practicedToday({ items, groups, companyItems }: Pick<Dashboard, 'items' | 'groups' | 'companyItems'>) {
+  const open = new Set(groups.filter(group => !group.archived).map(group => group.id));
+  return new Set([...items.filter(item => !item.archived && open.has(item.group_id)), ...companyItems].filter(item => item.today_count > 0)
+    .map(item => `${item.id}|${'variant_id' in item ? item.variant_id ?? '' : ''}`)).size;
+}

@@ -3,7 +3,6 @@ import { useLanguage } from '../../../shared/i18n/LanguageProvider';
 
 import { useEffect, useState } from 'react';
 import { Button } from '../../../components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/card';
 import { notificationActivities, type NotificationActivity, type NotificationPreferences } from '../preferences';
 
 export default function ActivityNotificationSettings() {
@@ -38,11 +37,8 @@ export default function ActivityNotificationSettings() {
     } catch (error) { setMessage(error instanceof Error ? error.message : t("保存失败。")); }
     finally { setBusy(false); }
   };
-  return <Card>
-    <CardHeader><CardTitle>{t("每日功能")}</CardTitle><CardDescription>{t("停止功能后暂停自动生成、手动生成及通知，不再发起新的 AI API 请求。已有内容仍可查看，重新开启后恢复正常运行。已发出的请求无法通过此开关撤回。")}</CardDescription></CardHeader>
-    <CardContent><ul className="divide-y">{notificationActivities.map(activity => <li key={activity.id} className="flex items-center justify-between gap-4 py-4">
-      <div><p className="font-medium">{t(activity.label)}</p><p className="mt-1 text-sm text-muted-foreground">{t(activity.description)}</p><p className="mt-1 text-xs text-muted-foreground">{preferences ? preferences[activity.id] ? t("功能运行中") : t("功能已停止 · AI API 已暂停") : t("等待加载设置")}</p></div>
-      <Button variant={preferences?.[activity.id] ? 'outline' : 'default'} disabled={!preferences || busy} aria-label={t("{0}{1}功能", preferences?.[activity.id] ? t("停止") : t("开启"), t(activity.label))} onClick={() => void toggle(activity.id)}>{preferences?.[activity.id] ? t("停止功能") : t("开启功能")}</Button>
-    </li>)}</ul>{!preferences && <Button variant="outline" onClick={() => void load()}>{t("重新加载")}</Button>}{message && <p className="mt-3 text-sm" role="status">{t(message)}</p>}</CardContent>
-  </Card>;
+  return <><ul className="divide-y">{notificationActivities.map(activity => <li key={activity.id} className="flex items-center justify-between gap-4 py-4 first:pt-0">
+      <div><p className="text-sm font-medium">{t(activity.label)}</p><p className="mt-0.5 text-[13px] text-muted-foreground">{t(activity.description)}</p><p className="mt-0.5 text-[13px] text-muted-foreground">{preferences ? preferences[activity.id] ? t("运行中") : t("已停止，不会调用 AI") : t("设置尚未加载")}</p></div>
+      <Button className="shrink-0" variant={preferences?.[activity.id] ? 'outline' : 'default'} disabled={!preferences || busy} aria-label={t("{0}{1}功能", preferences?.[activity.id] ? t("停止") : t("开启"), t(activity.label))} onClick={() => void toggle(activity.id)}>{preferences?.[activity.id] ? t("停止功能") : t("开启功能")}</Button>
+    </li>)}</ul>{!preferences && <Button variant="outline" onClick={() => void load()}>{t("重新加载")}</Button>}{message && <p className="mt-3 text-sm" role="status">{t(message)}</p>}</>;
 }

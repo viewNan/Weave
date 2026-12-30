@@ -24,16 +24,16 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
   }
 
   return (
-    <div className="mx-auto w-full max-w-lg py-10">
+    <div className="mx-auto w-full max-w-lg px-4 py-10 sm:py-16">
       <Card>
         <CardHeader>
-          <CardTitle className="text-xl">连接 AI 应用</CardTitle>
+          <CardTitle className="!text-xl">连接 AI 应用</CardTitle>
           <CardDescription>{problem ? '这个连接请求无法继续。' : '批准后，这个应用可以读取和修改你的练习题库，也能看到你在「闪光点」里写的内容、查找和修改「收集」。'}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           {problem ? <p className="text-sm text-foreground">{problem}</p> : (
             <>
-              <dl className="divide-y rounded-lg border text-sm">
+              <dl className="divide-y border-y text-sm">
                 <div className="flex justify-between gap-4 px-4 py-3"><dt className="text-muted-foreground">应用</dt><dd className="truncate font-medium">{name}</dd></div>
                 <div className="flex justify-between gap-4 px-4 py-3"><dt className="text-muted-foreground">授权后返回</dt><dd className="truncate font-medium">{host}</dd></div>
               </dl>

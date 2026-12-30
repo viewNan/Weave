@@ -2,9 +2,10 @@
 import { PracticeError, referenceUrl } from '../practice/domain.ts';
 import { imageType } from './domain.ts';
 
-export type LinkPreview = { title: string; summary: string; image: { type: string; data: string } | null };
+/** `text`: what the page says, without menus. */
+export type LinkPreview = { title: string; summary: string; text: string; image: { type: string; data: string } | null };
 type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
-const MAX_PAGE = 1_000_000, MAX_COVER = 5_000_000, REDIRECTS = 5, TIMEOUT = 8000;
+const MAX_PAGE = 1_000_000, MAX_COVER = 5_000_000, MAX_TEXT = 20_000, REDIRECTS = 5, TIMEOUT = 8000;
 
 /** Only public web sites: no addresses inside a network, whether named or as numbers. */
 export function isPublicAddress(value: string) {
@@ -58,6 +59,30 @@ export function readPage(html: string): { title: string; summary: string; cover:
   return { title: (first('og:title', 'twitter:title') || plain(/<title\b[^>]*>([\s\S]*?)<\/title>/iu.exec(html)?.[1] ?? '')).slice(0, 200),
     summary: first('og:description', 'twitter:description', 'description').slice(0, 1000), cover: first('og:image:secure_url', 'og:image', 'twitter:image', 'twitter:image:src') };
 }
+const raw = new Set(['title', 'script', 'style', 'noscript', 'svg', 'template', 'textarea', 'select', 'iframe']), aside = new Set(['nav', 'header', 'footer', 'aside', 'form', 'button']);
+const inline = new Set(['a', 'abbr', 'b', 'code', 'em', 'font', 'i', 'kbd', 'mark', 's', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u']);
+/** The words of a page, one line for each block. Reads the page once from front to back, so a broken one costs no more than a good one. */
+export function readText(html: string): string {
+  const once = (name: string) => html.match(new RegExp(`<${name}\\b`, 'giu'))?.length === 1, main = once('article') ? 'article' : once('main') ? 'main' : 'body';
+  const lower = html.toLowerCase(), tags = /<!--|<(\/?)([a-z][\w-]*)[^<>]*>/giu;
+  let text = '', at = 0, depth = 0;
+  for (let found = tags.exec(html); found; found = tags.exec(html)) {
+    if (!depth) text += html.slice(at, found.index);
+    const name = found[2]?.toLowerCase(), closing = !!found[1];
+    if (!name || !closing && raw.has(name)) {
+      const end = lower.indexOf(name ? `</${name}` : '-->', tags.lastIndex);
+      if (end < 0) { at = html.length; break; }
+      at = tags.lastIndex = name ? end : end + 3;
+      continue;
+    }
+    at = tags.lastIndex;
+    if (aside.has(name)) depth = Math.max(0, depth + (closing ? -1 : 1));
+    if (name === main) { if (closing) { at = html.length; break; } text = ''; depth = 0; }
+    if (!inline.has(name)) text += '\n';
+  }
+  if (!depth) text += html.slice(at);
+  return text.split('\n').map(plain).filter(Boolean).join('\n').slice(0, MAX_TEXT);
+}
 function decode(page: Uint8Array, type: string) {
   const charset = /charset=["']?([\w-]+)/iu.exec(type)?.[1] ?? /<meta[^>]+charset=["']?([\w-]+)/iu.exec(new TextDecoder('latin1').decode(page.subarray(0, 2048)))?.[1] ?? 'utf-8';
   try { return new TextDecoder(charset).decode(page); } catch { return new TextDecoder().decode(page); }
@@ -77,7 +102,7 @@ export async function previewLink(value: unknown, fetcher: Fetcher = fetch): Pro
   try {
     const { response, url } = await open(referenceUrl(value), 'text/html,application/xhtml+xml', fetcher), type = response.headers.get('content-type') ?? '';
     if (!/html/iu.test(type)) { await response.body?.cancel(); throw failed(); }
-    const { title, summary, cover } = readPage(decode((await bytes(response, MAX_PAGE, false))!, type));
+    const html = decode((await bytes(response, MAX_PAGE, false))!, type), { title, summary, cover } = readPage(html);
     if (!title && !summary) throw failed();
     let image: LinkPreview['image'] = null;
     // A page without a usable picture still gives its text.
@@ -85,6 +110,6 @@ export async function previewLink(value: unknown, fetcher: Fetcher = fetch): Pro
       const file = await bytes((await open(new URL(cover, url).href, 'image/*', fetcher)).response, MAX_COVER, true);
       if (file) image = { type: imageType(file), data: Buffer.from(file).toString('base64') };
     } catch { /* No cover then. */ }
-    return { title, summary, image };
+    return { title, summary, text: readText(html), image };
   } catch (error) { throw error instanceof PracticeError ? error : failed(); }
 }

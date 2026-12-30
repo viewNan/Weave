@@ -19,7 +19,7 @@ export default function PublicBrief({ brief, dates, vapidPublicKey }: { brief: P
       <BriefSubscribe vapidPublicKey={vapidPublicKey} />
       {!brief ? <p className="text-muted-foreground">{t('还没有可以查看的晨报。')}</p> : <>
         <Card>
-          <CardHeader><CardTitle className="leading-snug">{brief.title}</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="!text-2xl">{brief.title}</CardTitle></CardHeader>
           <CardContent><p className="whitespace-pre-wrap break-words text-base leading-8">{brief.speechText}</p></CardContent>
         </Card>
         {brief.sources.length > 0 && <Card>

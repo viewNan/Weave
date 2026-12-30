@@ -1,3 +1,4 @@
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { PracticeError } from '../../../../features/practice/domain';
 import { requireSameOrigin } from '../../../../features/recipes/server/auth';
 import { failure, headers, service } from './server';
@@ -24,6 +25,9 @@ export async function POST(request: Request) {
     let body: Record<string, unknown>;
     try { body = JSON.parse(raw); } catch { throw new PracticeError('请求格式无效。'); }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new PracticeError('请求格式无效。');
-    return Response.json(await (await service()).execute(body), { headers });
+    // Filing by AI takes a while, so it goes on when the page is closed meanwhile.
+    const work = (await service()).execute(body);
+    (await getCloudflareContext({ async: true })).ctx.waitUntil(work.then(() => {}, () => {}));
+    return Response.json(await work, { headers });
   } catch (error) { return failure(error); }
 }

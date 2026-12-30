@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
-import { Card } from '../../../components/ui/card';
 import { pageName, type Letter } from '../../../features/demo/guestbook';
 import { useLanguage } from '../../../shared/i18n/LanguageProvider';
 import { unreachable } from '../../../shared/network';
@@ -38,17 +37,15 @@ export default function GuestbookConsole() {
     finally { setDeleting(null); }
   }
 
-  return <div className="mx-auto w-full max-w-4xl space-y-6 p-6 md:p-10">
-    <div><h1 className="text-3xl font-semibold tracking-tight">{t('演示站留言')}</h1><p className="mt-2 text-muted-foreground">{t('访客在演示站留下的信，最新的在前。')}</p></div>
-    {error && <div role="alert" className="flex items-center justify-between gap-3 text-sm text-destructive"><span>{t(error)}</span><Button variant="outline" size="sm" className="shrink-0" onClick={load}>{t('重试')}</Button></div>}
-    {!letters && !error && <p className="text-sm text-muted-foreground">{t('加载中…')}</p>}
-    {letters && !letters.length && <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{t('还没有留言。')}</p>}
-    {!!letters?.length && <Card><ul className="divide-y">{letters.map(letter => <li key={letter.id} className="flex items-start gap-3 px-4 py-3 sm:px-6">
-      <div className="min-w-0 flex-1">
-        <p className="whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{letter.message}</p>
-        <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{[letter.name || t('匿名访客'), t(pageName(letter.page)), new Date(letter.created_at).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' })].join('、')}</p>
-      </div>
-      <Button variant="outline" size="sm" className="shrink-0" aria-label={t('删除')} disabled={deleting === letter.id} onClick={() => remove(letter)}><Trash2 size={15}/><span className="hidden sm:inline">{t('删除')}</span></Button>
-    </li>)}</ul></Card>}
+  return <div className="pb-16"><h1 className="sr-only">{t('演示站留言')}</h1>
+    <p className="border-b px-4 py-2.5 text-[13px] text-muted-foreground sm:px-6">{t('访客在演示站留下的信，最新的在前。')}</p>
+    {error && <div role="alert" className="flex items-center justify-between gap-3 border-b bg-destructive/5 px-4 py-2 text-sm text-destructive sm:px-6"><span>{t(error)}</span><Button variant="outline" size="sm" className="shrink-0" onClick={load}>{t('重试')}</Button></div>}
+    {!letters && !error && <p className="px-4 py-6 text-sm text-muted-foreground sm:px-6">{t('加载中…')}</p>}
+    {letters && !letters.length && <p className="py-16 text-center text-sm text-muted-foreground">{t('还没有留言。')}</p>}
+    {!!letters?.length && <ul className="divide-y border-b">{letters.map(letter => <li key={letter.id} className="grid gap-x-6 gap-y-1 px-4 py-4 hover:bg-muted sm:px-6 md:grid-cols-[11rem_minmax(0,1fr)_auto]">
+      <div className="text-[13px] leading-6 text-muted-foreground [overflow-wrap:anywhere]"><p className="text-sm font-medium text-foreground">{letter.name || t('匿名访客')}</p><p>{t(pageName(letter.page))}</p><p className="tabular-nums">{new Date(letter.created_at).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' })}</p></div>
+      <p className="max-w-[42rem] whitespace-pre-wrap text-[15px] leading-7 [overflow-wrap:anywhere]">{letter.message}</p>
+      <Button variant="ghost" size="icon" className="shrink-0 justify-self-end text-muted-foreground" aria-label={t('删除')} title={t('删除')} disabled={deleting === letter.id} onClick={() => remove(letter)}><Trash2 size={16}/></Button>
+    </li>)}</ul>}
   </div>;
 }

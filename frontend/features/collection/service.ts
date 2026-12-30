@@ -1,7 +1,8 @@
 import { identifier, PracticeError, referenceUrl, revision, text } from '../practice/domain.ts';
 import type { PracticeDatabase } from '../practice/service.ts';
-import { NEAR_SCORE, fuse, folderName, imageType, itemNumber, MAX_BODY, MAX_IMAGE_BYTES, MAX_IMAGES, pathName, rankByWords, shortText, subtree, tagKinds, tagList, urlKey, type CollectionImage, type Folder, type FullItem, type Hit, type Item, type Link, type Searchable, type TagKind, type TagKinds } from './domain.ts';
+import { NEAR_SCORE, fuse, isRough, folderName, imageType, itemNumber, MAX_BODY, MAX_IMAGE_BYTES, MAX_IMAGES, pathName, rankByWords, roughTitle, shortText, subtree, tagKinds, tagList, urlKey, type CollectionImage, type Folder, type FullItem, type Hit, type Item, type Link, type Searchable, type TagKind, type TagKinds } from './domain.ts';
 import { previewLink } from './link-preview.ts';
+import type { Filing, Organizer } from './organize.ts';
 import type { SearchIndex } from './search-index.ts';
 
 type Input = Record<string, unknown>;
@@ -13,11 +14,12 @@ export type ImageStore = {
 };
 /** Makes a small version of a picture for lists. */
 export type Shrink = (file: ReadableStream) => Promise<Uint8Array>;
-type Row = Omit<Item, 'tags' | 'images'> & { body: string; picture: string; liked: string; origin: string; indexed_revision: number; vectors: number };
+type Row = Omit<Item, 'tags' | 'images' | 'excerpt'> & { body: string; picture: string; liked: string; origin: string; indexed_revision: number; vectors: number };
 const smallKey = (key: string) => `${key}/small`;
 const conflict = () => new PracticeError('这一条刚在别处改过，请刷新后再改。', 409);
 const UPLOAD_MINUTES = 30, NEAR = 3, MAX_BULK = 100;
-const light = 'number,folder_id,title,summary,url,source,collected_on,archived,revision';
+const EXCERPT = 240, MIN_PAGE_TEXT = 200, LOOK = 3;
+const light = `number,folder_id,title,summary,url,source,collected_on,archived,revision,CASE WHEN url='' THEN substr(body,1,${EXCERPT}) ELSE '' END excerpt`;
 const digest = async (value: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 
 export class CollectionService {
@@ -26,7 +28,8 @@ export class CollectionService {
   images: ImageStore | null;
   clock: () => Date;
   shrink: Shrink | null;
-  constructor(db: PracticeDatabase, index: SearchIndex | null = null, images: ImageStore | null = null, clock = () => new Date(), shrink: Shrink | null = null) { this.shrink = shrink; this.db = db; this.index = index; this.images = images; this.clock = clock; }
+  organizer: Organizer | null;
+  constructor(db: PracticeDatabase, index: SearchIndex | null = null, images: ImageStore | null = null, clock = () => new Date(), shrink: Shrink | null = null, organizer: Organizer | null = null) { this.organizer = organizer; this.shrink = shrink; this.db = db; this.index = index; this.images = images; this.clock = clock; }
   private sql(query: string, ...values: unknown[]) { return this.db.prepare(query).bind(...values); }
   private now() { return this.clock().toISOString(); }
 
@@ -65,7 +68,7 @@ export class CollectionService {
     ]);
     const { indexed_revision: held, vectors: _vectors, number: _number, ...item } = row;
     return { number, folder_id: item.folder_id, title: item.title, summary: item.summary, url: item.url, source: item.source, collected_on: item.collected_on, archived: item.archived, revision: item.revision,
-      body: item.body, picture: item.picture, liked: item.liked, origin: item.origin, indexed: held === item.revision,
+      excerpt: item.url ? '' : item.body.slice(0, EXCERPT), body: item.body, picture: item.picture, liked: item.liked, origin: item.origin, indexed: held === item.revision,
       tags: tags.results.map(entry => entry.tag), images: images.results, near: links.results.map(entry => entry.other) };
   }
 
@@ -93,7 +96,7 @@ export class CollectionService {
   private async folder(id: unknown): Promise<string | null> {
     if (id === null || id === undefined || id === '') return null;
     const found = await this.sql('SELECT id FROM collection_folders WHERE id=? AND archived=0', identifier(id)).first<{ id: string }>();
-    if (!found) throw new PracticeError('这个文件夹已经不在了。', 404);
+    if (!found) throw new PracticeError('找不到这个分类。', 404);
     return found.id;
   }
   /** The item that already holds this link, archived or not. */
@@ -112,8 +115,8 @@ export class CollectionService {
     const known = await this.sql('SELECT number FROM collection_items WHERE id=?', id).first<{ number: number }>();
     if (known) return this.get(known.number);
     if (await this.sameLink(url)) throw new PracticeError('这个链接已经收过了。', 409);
-    const day = new Date(this.clock().getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
-    const values = [id, await this.folder(input.folder_id), text(input.title, 200), shortText(input.summary, 2000), shortText(input.body, MAX_BODY), shortText(input.picture, 2000), shortText(input.liked, 2000), url, urlKey(url), shortText(input.origin, 500), source, this.day(input.collected_on, day), now, now];
+    const body = shortText(input.body, MAX_BODY), day = new Date(this.clock().getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
+    const values = [id, await this.folder(input.folder_id), shortText(input.title, 200) || (url || body ? roughTitle(url, body) : text(input.title, 200)), shortText(input.summary, 2000), body, shortText(input.picture, 2000), shortText(input.liked, 2000), url, urlKey(url), shortText(input.origin, 500), source, this.day(input.collected_on, day), now, now];
     await this.db.batch([this.sql(`INSERT INTO collection_items (id,folder_id,title,summary,body,picture,liked,url,url_key,origin,source,collected_on,created_at,updated_at) VALUES (${values.map(() => '?').join(',')})`, ...values), ...this.tagStatements(id, tags)]);
     const { number } = (await this.sql('SELECT number FROM collection_items WHERE id=?', id).first<{ number: number }>())!;
     await this.sync();
@@ -151,6 +154,35 @@ export class CollectionService {
     if (!results.at(-1)!.meta.changes) throw conflict();
     await this.sync();
     return this.get(number);
+  }
+  /** Lets AI fill in what is still missing. What the owner wrote stays, also when it was written while the AI was reading. */
+  async organize(code: unknown): Promise<FullItem> {
+    const item = await this.get(code);
+    if (!isRough(item)) return item;
+    if (!this.organizer) throw new PracticeError('AI 整理尚未开通。', 503);
+    let page = null;
+    if (item.url && !item.body) try { page = await previewLink(item.url); } catch (error) { if (!item.images.length) throw error; }
+    if (page?.image && this.images && !item.images.length) try { item.images.push(await this.addImage(item.number, new Uint8Array(Buffer.from(page.image.data, 'base64')))); } catch (error) { this.report('cover', error); }
+    const { folders, items } = await this.list(), counts = new Map<string, number>();
+    for (const { tags } of items) for (const tag of tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    const text = item.body || [page?.summary, page?.text].filter(Boolean).join('\n');
+    const filing = await this.organizer({ title: page?.title ?? item.title, url: item.url, text, images: await this.look(item.images),
+      folders: folders.map(folder => ({ id: folder.id, path: pathName(folders, folder.id), note: folder.note })), tags: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 100).map(([tag]) => tag) });
+    const now = await this.get(item.number), changes: Partial<Filing & { body: string }> = {};
+    if (now.title === roughTitle(now.url, now.body)) changes.title = filing.title;
+    if (!now.summary) changes.summary = filing.summary;
+    if (!now.picture && now.images.length) changes.picture = filing.picture;
+    if (!now.folder_id && filing.folder_id) changes.folder_id = filing.folder_id;
+    if (!now.tags.length) changes.tags = filing.tags;
+    if (!now.body && page && page.text.length >= MIN_PAGE_TEXT) changes.body = page.text;
+    return Object.keys(changes).length ? this.update({ ...changes, number: now.number, revision: now.revision }) : now;
+  }
+  /** The first pictures as the AI gets them. One that cannot be read is left out. */
+  private async look(images: CollectionImage[]) {
+    const seen = await Promise.all(images.slice(0, LOOK).map(async image => {
+      try { const { type, body } = await this.image(image.id, true); return type === 'image/avif' ? [] : [{ type, data: Buffer.from(await new Response(body as BodyInit).arrayBuffer()).toString('base64') }]; } catch (error) { this.report('picture reading', error); return []; }
+    }));
+    return seen.flat();
   }
   private async related(number: number, value: unknown) {
     if (!Array.isArray(value) || value.length > 20) throw new PracticeError('请求格式无效。');
@@ -191,9 +223,9 @@ export class CollectionService {
   async saveFolder(input: Input): Promise<Folder> {
     const now = this.now(), id = identifier(input.id), folders = await this.folders(), current = folders.find(folder => folder.id === id);
     const parent = input.parent_id === undefined ? current?.parent_id ?? null : await this.folder(input.parent_id);
-    if (current && parent && subtree(folders, id).has(parent)) throw new PracticeError('不能把文件夹放进它自己里面。');
+    if (current && parent && subtree(folders, id).has(parent)) throw new PracticeError('不能把分类放进它自己里面。');
     const name = input.name === undefined && current ? current.name : folderName(input.name), note = input.note === undefined ? current?.note ?? '' : shortText(input.note, 300);
-    if (folders.some(folder => folder.id !== id && folder.parent_id === parent && folder.name.toLowerCase() === name.toLowerCase())) throw new PracticeError('这里已经有同名的文件夹。', 409);
+    if (folders.some(folder => folder.id !== id && folder.parent_id === parent && folder.name.toLowerCase() === name.toLowerCase())) throw new PracticeError('这里已经有同名的分类。', 409);
     if (!current) {
       const position = 1 + Math.max(-1, ...folders.filter(folder => folder.parent_id === parent).map(folder => folder.position));
       await this.sql('INSERT INTO collection_folders (id,parent_id,name,note,position,created_at,updated_at) VALUES (?,?,?,?,?,?,?)', id, parent, name, note, position, now, now).run();
@@ -215,7 +247,7 @@ export class CollectionService {
     const saved = await this.sql(`UPDATE collection_folders SET archived=1,revision=revision+1,updated_at=? WHERE id=? AND revision=? AND archived=0
       AND NOT EXISTS (SELECT 1 FROM collection_folders child WHERE child.parent_id=collection_folders.id AND child.archived=0)
       AND NOT EXISTS (SELECT 1 FROM collection_items WHERE folder_id=collection_folders.id AND collection_items.archived=0)`, this.now(), id, revision(input.revision)).run();
-    if (!saved.meta.changes) throw new PracticeError('文件夹里还有东西，先移走再收起来。', 409);
+    if (!saved.meta.changes) throw new PracticeError('分类里还有内容，先移走再归档。', 409);
     return { id };
   }
 
@@ -223,7 +255,7 @@ export class CollectionService {
 
   async addImage(code: unknown, bytes: Uint8Array): Promise<CollectionImage> {
     const number = itemNumber(code);
-    if (!this.images) throw new PracticeError('图片存储还没开通。', 503);
+    if (!this.images) throw new PracticeError('图片存储尚未开通。', 503);
     if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) throw new PracticeError('图片不能超过 10 MB。', 413);
     const type = imageType(bytes), id = crypto.randomUUID(), key = `collection/${number}/${id}`;
     await this.row(number);
@@ -231,7 +263,7 @@ export class CollectionService {
     // The limit is checked in the same statement, so two uploads at once cannot both pass it.
     const saved = await this.sql(`INSERT INTO collection_images (id,item_number,storage_key,type,bytes,created_at) SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM collection_images WHERE item_number=?)<?`, id, number, key, type, bytes.length, this.now(), number, MAX_IMAGES).run()
       .catch(async error => { await this.images!.delete(key).catch(() => {}); throw error; });
-    if (!saved.meta.changes) { await this.images.delete(key).catch(() => {}); throw new PracticeError('一条最多放 10 张图。'); }
+    if (!saved.meta.changes) { await this.images.delete(key).catch(() => {}); throw new PracticeError('每条最多 10 张图片。'); }
     return { id, type, bytes: bytes.length };
   }
   /** `small` gives the version for lists, made the first time it is asked for. Without one the original comes back, marked as not final. */
@@ -267,7 +299,7 @@ export class CollectionService {
   async allowUpload(code: unknown) {
     const number = itemNumber(code), token = `${crypto.randomUUID()}${crypto.randomUUID()}`.replaceAll('-', ''), expires = new Date(this.clock().getTime() + UPLOAD_MINUTES * 60_000).toISOString();
     await this.row(number);
-    if (!this.images) throw new PracticeError('图片存储还没开通。', 503);
+    if (!this.images) throw new PracticeError('图片存储尚未开通。', 503);
     await this.db.batch([this.sql('DELETE FROM collection_uploads WHERE expires_at<?', this.now()), this.sql('INSERT INTO collection_uploads (token_hash,item_number,expires_at) VALUES (?,?,?)', await digest(token), number, expires)]);
     return { number, token, expires_at: expires };
   }
@@ -320,6 +352,7 @@ export class CollectionService {
     switch (input.action) {
       case 'add': return { item: await this.add(input) };
       case 'update': return { item: await this.update(input) };
+      case 'organize': return { item: await this.organize(input.number) };
       case 'bulk': return { changed: await this.bulk(input) };
       case 'read-link': { const known = await this.sameLink(input.url); return { known, page: known ? null : await previewLink(input.url) }; }
       case 'sort-tags': return { kinds: await this.sortTags(input) };
